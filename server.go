@@ -1,0 +1,85 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"time"
+)
+
+//go:embed web/index.html
+var webFS embed.FS
+
+// NewHandler serves the page, the JSON API and a proxy to ustreamer.
+func NewHandler(s *Service, streamURL *url.URL) http.Handler {
+	mux := http.NewServeMux()
+
+	index, _ := webFS.ReadFile("web/index.html")
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(index)
+	})
+
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.Status())
+	})
+
+	mux.HandleFunc("POST /api/camera", guarded(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Action string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil || (in.Action != "start" && in.Action != "stop") {
+			http.Error(w, `action must be "start" or "stop"`, http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := s.SetCamera(ctx, in.Action == "start"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.Status())
+	}))
+
+	mux.HandleFunc("POST /api/auto", guarded(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Enabled *bool }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil || in.Enabled == nil {
+			http.Error(w, `body must be {"enabled": true|false}`, http.StatusBadRequest)
+			return
+		}
+		if err := s.SetAuto(*in.Enabled); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.Status())
+	}))
+
+	proxy := httputil.NewSingleHostReverseProxy(streamURL)
+	proxy.FlushInterval = -1 // stream MJPEG frames immediately
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
+		http.Error(w, "camera stopped", http.StatusServiceUnavailable)
+	}
+	mux.Handle("GET /stream", proxy)
+	mux.Handle("GET /snapshot", proxy)
+	return mux
+}
+
+// guarded rejects cross-site writes: browsers cannot add this header to a
+// cross-origin request without a CORS preflight, which this server never allows.
+func guarded(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Requested-With") != "prusa-cam-control" {
+			http.Error(w, "missing X-Requested-With header", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

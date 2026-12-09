@@ -1,0 +1,82 @@
+# prusa-cam-control
+
+A small service for a USB camera on a Prusa printer. It sits in front of a
+[ustreamer](https://github.com/pikvm/ustreamer) MJPEG stream and adds:
+
+- a web page with the live stream, a **Start/Stop** button and an **Auto** switch,
+- **auto mode**: the camera runs while PrusaLink reports an active print and stops a grace
+  period (default 10 min) after it ends, which frees the camera and turns its LED off,
+- **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s.
+
+A manual Start/Stop overrides auto mode until the printer next changes between active and idle.
+If the printer cannot be reached, auto mode leaves the camera as it is.
+
+## Run
+
+The service starts and stops the camera container through the Docker socket, so mount it and
+give the container user the socket's group. Treat access to the socket as root on the host:
+run this behind your own authentication (reverse proxy, VPN) and do not expose it.
+
+```yaml
+services:
+  ustreamer:
+    image: pikvm/ustreamer:v6.66
+    container_name: ustreamer
+    restart: unless-stopped
+    devices: ["/dev/video0:/dev/video0"]
+    command: [--device=/dev/video0, --format=MJPEG, --encoder=HW, --resolution=1920x1080,
+              --desired-fps=30, --host=0.0.0.0, --port=1984, --persistent, --slowdown]
+
+  control:
+    image: ghcr.io/semptic/prusa-cam-control:latest
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    group_add: ["<gid of the docker group>"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data            # must be writable by uid 65532
+    environment:
+      STREAM_URL: http://ustreamer:1984
+      PRUSALINK_URL: http://<printer>
+      PRUSALINK_API_KEY: <key>
+      CONNECT_TOKEN: <Prusa Connect camera token>
+      CONNECT_FINGERPRINT: <any stable random string>
+```
+
+## Configuration (environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LISTEN_ADDR` | `:8080` | listen address |
+| `STREAM_URL` | `http://ustreamer:1984` | ustreamer base URL (`/stream`, `/snapshot`) |
+| `CAMERA_CONTAINERS` | `ustreamer` | comma-separated containers to start/stop; the first is the capture process |
+| `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
+| `STATE_FILE` | `/data/state.json` | stores the Auto switch and a manual override |
+| `PRUSALINK_URL`, `PRUSALINK_API_KEY` | unset | enable auto mode (reads `GET /api/v1/status`, header `X-Api-Key`) |
+| `ACTIVE_STATES` | `PRINTING,PAUSED,BUSY,ATTENTION` | printer states that count as "printing" |
+| `IDLE_GRACE` | `10m` | time after a print ends before auto stops the camera |
+| `POLL_INTERVAL` | `30s` | how often the printer is polled |
+| `CONNECT_TOKEN`, `CONNECT_FINGERPRINT` | unset | enable the Prusa Connect upload |
+| `UPLOAD_INTERVAL` | `10s` | snapshot upload interval |
+
+Durations take Go syntax (`90s`, `10m`) or plain seconds.
+
+## Security
+
+`POST /api/*` requires the header `X-Requested-With: prusa-cam-control`, which a browser cannot add
+to a cross-site request, and the server sends no CORS headers. There is no login of its own:
+put it behind something that authenticates.
+
+## Release
+
+Push a tag such as `v1.0.0`. The workflow runs the tests, pushes a multi-arch image to
+`ghcr.io/semptic/prusa-cam-control` and creates a GitHub release with linux binaries.
+
+## Develop
+
+```bash
+go vet ./... && go test -race ./...
+```

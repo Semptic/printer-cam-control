@@ -1,0 +1,85 @@
+// prusa-cam-control serves the Prusa camera stream with a start/stop page, switches the
+// camera on and off with the printer state (PrusaLink) and uploads snapshots to Prusa Connect.
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func envDuration(key string, def time.Duration) time.Duration {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		return d
+	}
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	log.Fatalf("%s: invalid duration %q", key, v)
+	return 0
+}
+
+func main() {
+	streamURL, err := url.Parse(env("STREAM_URL", "http://ustreamer:1984"))
+	if err != nil {
+		log.Fatalf("STREAM_URL: %v", err)
+	}
+	containers := strings.Split(env("CAMERA_CONTAINERS", "ustreamer"), ",")
+	cfg := ServiceConfig{
+		Camera:       NewCamera(NewDockerSocket(env("DOCKER_SOCKET", "/var/run/docker.sock")), containers),
+		StatePath:    env("STATE_FILE", "/data/state.json"),
+		Grace:        envDuration("IDLE_GRACE", 10*time.Minute),
+		ActiveStates: strings.Split(strings.ToUpper(env("ACTIVE_STATES", "PRINTING,PAUSED,BUSY,ATTENTION")), ","),
+	}
+	if base, key := os.Getenv("PRUSALINK_URL"), os.Getenv("PRUSALINK_API_KEY"); base != "" && key != "" {
+		cfg.Printer = NewPrusaLink(base, key)
+	} else {
+		log.Printf("PRUSALINK_URL/PRUSALINK_API_KEY not set: auto mode is off")
+	}
+	if tok, fp := os.Getenv("CONNECT_TOKEN"), os.Getenv("CONNECT_FINGERPRINT"); tok != "" && fp != "" {
+		cfg.Uploader = NewUploader(strings.TrimRight(streamURL.String(), "/")+"/snapshot", env("CONNECT_URL", connectSnapshotURL), tok, fp)
+	} else {
+		log.Printf("CONNECT_TOKEN/CONNECT_FINGERPRINT not set: no upload to Prusa Connect")
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go svc.Run(ctx, envDuration("POLL_INTERVAL", 30*time.Second))
+	if cfg.Uploader != nil {
+		go cfg.Uploader.Run(ctx, envDuration("UPLOAD_INTERVAL", 10*time.Second), svc.CameraRunning)
+	}
+
+	srv := &http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: NewHandler(svc, streamURL), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sh, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sh)
+	}()
+	log.Printf("listening on %s", srv.Addr)
+	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+}

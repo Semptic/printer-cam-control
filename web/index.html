@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printer camera</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 15px system-ui, sans-serif; background: #111; color: #e8e8e8; }
+  main { max-width: 1200px; margin: 0 auto; padding: 12px; }
+  .view { position: relative; background: #000; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; }
+  .view img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .view .off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #888; font-size: 20px; }
+  .view.stopped img { display: none; }
+  .view.stopped .off { display: flex; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 12px; }
+  button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: #fa6831; border-color: #fa6831; color: #111; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  .info { color: #aaa; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 14px; }
+  .err { color: #ff8a80; }
+</style>
+</head>
+<body>
+<main>
+  <div class="view stopped" id="view">
+    <img id="img" alt="Live camera">
+    <div class="off">Camera stopped</div>
+  </div>
+  <div class="bar">
+    <button id="toggle" class="primary" disabled>…</button>
+    <label><input type="checkbox" id="auto"> Auto: follow the printer</label>
+  </div>
+  <div class="info" id="info"></div>
+  <div class="info err" id="err"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let st = null, shown = false;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Requested-With': 'prusa-cam-control'},
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+  return r.json();
+}
+
+function mins(s) { return s >= 90 ? Math.round(s / 60) + ' min' : s + ' s'; }
+
+function render(s) {
+  st = s;
+  const running = s.camera === 'running';
+  $('view').classList.toggle('stopped', !running);
+  if (running && !shown) { $('img').src = '/stream?t=' + Date.now(); shown = true; }
+  if (!running && shown) { $('img').removeAttribute('src'); shown = false; }
+  const t = $('toggle');
+  t.disabled = false;
+  t.textContent = running ? 'Stop camera' : 'Start camera';
+  $('auto').checked = s.auto;
+  $('auto').disabled = !s.autoAvailable;
+  const info = [];
+  if (s.printer.configured) info.push('Printer: ' + (s.printer.state || 'unknown').toLowerCase());
+  if (s.override) info.push('Manual ' + s.override + ' until the printer changes state');
+  if (s.stopsInSeconds != null) info.push('Auto stops in ' + mins(s.stopsInSeconds));
+  if (s.upload.enabled) info.push(s.upload.lastOk ? 'Prusa Connect: last snapshot ' + new Date(s.upload.lastOk).toLocaleTimeString() : 'Prusa Connect: no snapshot yet');
+  $('info').textContent = info.join(' · ');
+  $('err').textContent = [s.cameraError, s.printer.error, s.upload.error].filter(Boolean).join(' · ');
+}
+
+async function refresh() { try { render(await api('/api/status')); } catch (e) { $('err').textContent = e.message; } }
+
+$('toggle').onclick = async () => {
+  $('toggle').disabled = true;
+  try { render(await api('/api/camera', {action: st.camera === 'running' ? 'stop' : 'start'})); }
+  catch (e) { $('err').textContent = e.message; refresh(); }
+};
+$('auto').onchange = async e => {
+  try { render(await api('/api/auto', {enabled: e.target.checked})); }
+  catch (err) { $('err').textContent = err.message; refresh(); }
+};
+$('img').onerror = () => { shown = false; setTimeout(refresh, 2000); };
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>
