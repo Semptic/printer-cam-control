@@ -72,8 +72,15 @@ put it behind something that authenticates.
 
 ## Release
 
-Push a tag such as `v1.0.0`. The workflow runs the tests, pushes a multi-arch image to
-`ghcr.io/semptic/prusa-cam-control` and creates a GitHub release with linux binaries.
+Create a GitHub release; its tag must look like `v1.2.3`:
+
+```bash
+gh release create v1.2.3 --generate-notes
+```
+
+Publishing the release triggers the workflow, which runs the tests, pushes a multi-arch image to
+`ghcr.io/semptic/prusa-cam-control` (`1.2.3`, `1.2` and `latest`) and attaches the linux binaries
+and `SHA256SUMS` to the release.
 
 ## Develop
 

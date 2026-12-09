@@ -1,9 +1,9 @@
 name: Release
-# Push a tag like v1.0.0: tests run, a multi-arch image goes to ghcr.io, and a GitHub release
-# with linux binaries is created.
+# Publish a GitHub release (gh release create v1.0.0 --generate-notes): tests run, a multi-arch
+# image goes to ghcr.io and the linux binaries are attached to the release.
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -49,11 +49,10 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ github.ref_name }}
+          build-args: VERSION=${{ github.event.release.tag_name }}
 
-      - name: GitHub release
+      - name: Attach binaries to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --generate-notes \
-            --notes "Image: \`ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}\`"
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber
