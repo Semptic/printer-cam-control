@@ -131,7 +131,7 @@ func TestHTTPRequiresHeaderForWrites(t *testing.T) {
 	}
 
 	req := httptest.NewRequest("POST", "/api/camera", strings.NewReader(`{"action":"start"}`))
-	req.Header.Set("X-Requested-With", "prusa-cam-control")
+	req.Header.Set("X-Requested-With", "printer-cam-control")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !eng.running["ustreamer"] {
@@ -139,7 +139,7 @@ func TestHTTPRequiresHeaderForWrites(t *testing.T) {
 	}
 
 	req = httptest.NewRequest("POST", "/api/camera", strings.NewReader(`{"action":"rm -rf"}`))
-	req.Header.Set("X-Requested-With", "prusa-cam-control")
+	req.Header.Set("X-Requested-With", "printer-cam-control")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {

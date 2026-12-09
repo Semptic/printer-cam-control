@@ -1,4 +1,4 @@
-# prusa-cam-control
+# printer-cam-control
 
 A small service for a USB camera on a Prusa printer. It sits in front of a
 [ustreamer](https://github.com/pikvm/ustreamer) MJPEG stream and adds:
@@ -28,7 +28,7 @@ services:
               --desired-fps=30, --host=0.0.0.0, --port=1984, --persistent, --slowdown]
 
   control:
-    image: ghcr.io/semptic/prusa-cam-control:latest
+    image: ghcr.io/semptic/printer-cam-control:latest
     restart: unless-stopped
     ports: ["8080:8080"]
     group_add: ["<gid of the docker group>"]
@@ -66,7 +66,7 @@ Durations take Go syntax (`90s`, `10m`) or plain seconds.
 
 ## Security
 
-`POST /api/*` requires the header `X-Requested-With: prusa-cam-control`, which a browser cannot add
+`POST /api/*` requires the header `X-Requested-With: printer-cam-control`, which a browser cannot add
 to a cross-site request, and the server sends no CORS headers. There is no login of its own:
 put it behind something that authenticates.
 
@@ -79,7 +79,7 @@ gh release create v1.2.3 --generate-notes
 ```
 
 Publishing the release triggers the workflow, which runs the tests, pushes a multi-arch image to
-`ghcr.io/semptic/prusa-cam-control` (`1.2.3`, `1.2` and `latest`) and attaches the linux binaries
+`ghcr.io/semptic/printer-cam-control` (`1.2.3`, `1.2` and `latest`) and attaches the linux binaries
 and `SHA256SUMS` to the release.
 
 ## Develop

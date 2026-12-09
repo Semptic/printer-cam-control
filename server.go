@@ -70,7 +70,7 @@ func NewHandler(s *Service, streamURL *url.URL) http.Handler {
 // cross-origin request without a CORS preflight, which this server never allows.
 func guarded(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Requested-With") != "prusa-cam-control" {
+		if r.Header.Get("X-Requested-With") != "printer-cam-control" {
 			http.Error(w, "missing X-Requested-With header", http.StatusForbidden)
 			return
 		}

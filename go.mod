@@ -1,3 +1,3 @@
-module github.com/Semptic/prusa-cam-control
+module github.com/Semptic/printer-cam-control
 
 go 1.24

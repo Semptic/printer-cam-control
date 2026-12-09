@@ -1,4 +1,4 @@
-// prusa-cam-control serves the Prusa camera stream with a start/stop page, switches the
+// printer-cam-control serves a printer camera stream with a start/stop page, switches the
 // camera on and off with the printer state (PrusaLink) and uploads snapshots to Prusa Connect.
 package main
 
