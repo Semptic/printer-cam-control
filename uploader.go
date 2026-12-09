@@ -38,18 +38,9 @@ func NewUploader(snapshotURL, endpoint, token, fingerprint string) *Uploader {
 
 // Once fetches one snapshot and uploads it.
 func (u *Uploader) Once(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.snapshotURL, nil)
+	frame, err := fetchSnapshot(ctx, u.client, u.snapshotURL)
 	if err != nil {
 		return err
-	}
-	resp, err := u.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("snapshot: %w", err)
-	}
-	frame, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
-	resp.Body.Close()
-	if err != nil || resp.StatusCode != http.StatusOK || len(frame) == 0 {
-		return fmt.Errorf("snapshot: %s", resp.Status)
 	}
 	put, err := http.NewRequestWithContext(ctx, http.MethodPut, u.endpoint, bytes.NewReader(frame))
 	if err != nil {

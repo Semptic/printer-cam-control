@@ -56,6 +56,8 @@ func NewHandler(s *Service, streamURL *url.URL) http.Handler {
 		writeJSON(w, http.StatusOK, s.Status())
 	}))
 
+	registerRecordingRoutes(mux, s)
+
 	proxy := httputil.NewSingleHostReverseProxy(streamURL)
 	proxy.FlushInterval = -1 // stream MJPEG frames immediately
 	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {

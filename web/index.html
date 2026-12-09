@@ -8,69 +8,116 @@
   :root { color-scheme: dark; }
   body { margin: 0; font: 15px system-ui, sans-serif; background: #111; color: #e8e8e8; }
   main { max-width: 1200px; margin: 0 auto; padding: 12px; }
+  nav { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid #333; }
+  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; }
+  nav button.on { border-color: #fa6831; }
   .view { position: relative; background: #000; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; }
-  .view img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .view img, .view video { width: 100%; height: 100%; object-fit: contain; display: block; }
   .view .off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #888; font-size: 20px; }
   .view.stopped img { display: none; }
   .view.stopped .off { display: flex; }
+  .rec-dot { position: absolute; top: 10px; left: 10px; background: #d32f2f; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 13px; display: none; }
+  .view.recording .rec-dot { display: block; }
   .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 12px; }
   button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   button.primary { background: #fa6831; border-color: #fa6831; color: #111; }
+  button.danger { border-color: #8e2b2b; color: #ff8a80; }
+  a.btn { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; text-decoration: none; }
   label { display: inline-flex; gap: 6px; align-items: center; }
   .info { color: #aaa; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 14px; }
   .err { color: #ff8a80; }
+  .hidden { display: none !important; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .card { background: #1b1b1b; border: 1px solid #2c2c2c; border-radius: 8px; overflow: hidden; cursor: pointer; }
+  .card.sel { border-color: #fa6831; }
+  .card img, .card .noimg { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
+  .card .meta { padding: 8px 10px; font-size: 13px; color: #aaa; }
+  .card .meta b { display: block; color: #e8e8e8; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #player { margin-bottom: 16px; }
 </style>
 </head>
 <body>
 <main>
-  <div class="view stopped" id="view">
-    <img id="img" alt="Live camera">
-    <div class="off">Camera stopped</div>
-  </div>
-  <div class="bar">
-    <button id="toggle" class="primary" disabled>…</button>
-    <label><input type="checkbox" id="auto"> Auto: follow the printer</label>
-  </div>
-  <div class="info" id="info"></div>
-  <div class="info err" id="err"></div>
+  <nav>
+    <button id="tab-live" class="on">Live</button>
+    <button id="tab-hist">History</button>
+  </nav>
+
+  <section id="live">
+    <div class="view stopped" id="view">
+      <img id="img" alt="Live camera">
+      <div class="off">Camera stopped</div>
+      <div class="rec-dot" id="recdot">● REC</div>
+    </div>
+    <div class="bar">
+      <button id="toggle" class="primary" disabled>…</button>
+      <label><input type="checkbox" id="auto"> Auto: follow the printer</label>
+      <span class="rec hidden">|</span>
+      <button id="rec" class="rec hidden" disabled>● Record</button>
+      <label class="rec hidden"><input type="checkbox" id="autorec"> Auto-record prints</label>
+    </div>
+    <div class="info" id="info"></div>
+    <div class="info err" id="err"></div>
+  </section>
+
+  <section id="hist" class="hidden">
+    <div id="player" class="hidden">
+      <div class="view"><video id="video" controls playsinline></video></div>
+      <div class="bar">
+        <strong id="ptitle"></strong>
+        <a class="btn" id="pdl">Download</a>
+        <button class="danger" id="pdel">Delete</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="info" id="hinfo"></div>
+    <div class="info err" id="herr"></div>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let st = null, shown = false;
+let st = null, shown = false, selected = null, tab = 'live';
 
-async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {
-    method: 'POST',
+async function api(path, body, method) {
+  const r = await fetch(path, body === undefined && !method ? {} : {
+    method: method || 'POST',
     headers: {'Content-Type': 'application/json', 'X-Requested-With': 'printer-cam-control'},
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
-  return r.json();
+  return r.status === 204 ? null : r.json();
 }
-
-function mins(s) { return s >= 90 ? Math.round(s / 60) + ' min' : s + ' s'; }
+const mins = s => s >= 90 ? Math.round(s / 60) + ' min' : s + ' s';
+const size = b => b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
+const dur = s => { s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' min' : s + ' s'; };
 
 function render(s) {
   st = s;
   const running = s.camera === 'running';
   $('view').classList.toggle('stopped', !running);
-  if (running && !shown) { $('img').src = '/stream?t=' + Date.now(); shown = true; }
-  if (!running && shown) { $('img').removeAttribute('src'); shown = false; }
+  $('view').classList.toggle('recording', s.recording.active);
+  if (running && !shown && tab === 'live') { $('img').src = '/stream?t=' + Date.now(); shown = true; }
+  if ((!running || tab !== 'live') && shown) { $('img').removeAttribute('src'); shown = false; }
   const t = $('toggle');
   t.disabled = false;
   t.textContent = running ? 'Stop camera' : 'Start camera';
   $('auto').checked = s.auto;
   $('auto').disabled = !s.autoAvailable;
+  document.querySelectorAll('.rec').forEach(e => e.classList.toggle('hidden', !s.recording.available));
+  $('rec').textContent = s.recording.active ? '■ Stop recording' : '● Record';
+  $('rec').disabled = !s.recording.active && !running;
+  $('autorec').checked = s.recording.auto;
+  $('autorec').disabled = !s.recording.autoAvailable;
   const info = [];
   if (s.printer.configured) info.push('Printer: ' + (s.printer.state || 'unknown').toLowerCase());
   if (s.override) info.push('Manual ' + s.override + ' until the printer changes state');
   if (s.stopsInSeconds != null) info.push('Auto stops in ' + mins(s.stopsInSeconds));
+  if (s.recording.active) info.push('Recording "' + s.recording.name + '": ' + s.recording.frames + ' frames');
   if (s.upload.enabled) info.push(s.upload.lastOk ? 'Prusa Connect: last snapshot ' + new Date(s.upload.lastOk).toLocaleTimeString() : 'Prusa Connect: no snapshot yet');
   $('info').textContent = info.join(' · ');
   $('err').textContent = [s.cameraError, s.printer.error, s.upload.error].filter(Boolean).join(' · ');
 }
-
 async function refresh() { try { render(await api('/api/status')); } catch (e) { $('err').textContent = e.message; } }
 
 $('toggle').onclick = async () => {
@@ -82,8 +129,68 @@ $('auto').onchange = async e => {
   try { render(await api('/api/auto', {enabled: e.target.checked})); }
   catch (err) { $('err').textContent = err.message; refresh(); }
 };
+$('rec').onclick = async () => {
+  $('rec').disabled = true;
+  try { render(await api('/api/record', {action: st.recording.active ? 'stop' : 'start'})); }
+  catch (e) { $('err').textContent = e.message; refresh(); }
+};
+$('autorec').onchange = async e => {
+  try { render(await api('/api/autorecord', {enabled: e.target.checked})); }
+  catch (err) { $('err').textContent = err.message; refresh(); }
+};
 $('img').onerror = () => { shown = false; setTimeout(refresh, 2000); };
-refresh(); setInterval(refresh, 3000);
+
+// History
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+async function loadHistory() {
+  try {
+    const h = await api('/api/recordings');
+    $('hinfo').textContent = h.items.length + ' recordings · ' + size(h.usedBytes) + ' used' + (h.freeBytes >= 0 ? ' · ' + size(h.freeBytes) + ' free' : '');
+    $('grid').innerHTML = h.items.map(m => {
+      const playable = m.state === 'done' || m.state === 'interrupted';
+      const when = new Date(m.started).toLocaleString();
+      const sub = m.state === 'recording' ? 'recording… ' + m.frames + ' frames'
+        : m.state === 'processing' ? 'processing…'
+        : m.state === 'failed' ? 'failed' : dur(m.seconds) + ' · ' + size(m.bytes);
+      const img = m.frames > 0 || playable ? '<img loading="lazy" src="/recordings/' + m.id + '/thumb.jpg" alt="">' : '<div class="noimg"></div>';
+      return '<div class="card' + (m.id === selected ? ' sel' : '') + '" data-id="' + m.id + '" data-ok="' + playable + '">' + img +
+        '<div class="meta"><b>' + esc(m.name) + '</b>' + when + '<br>' + sub + (m.trigger === 'auto' ? ' · auto' : '') + '</div></div>';
+    }).join('');
+    document.querySelectorAll('.card').forEach(c => c.onclick = () => { if (c.dataset.ok === 'true') play(c.dataset.id, h.items.find(m => m.id === c.dataset.id)); });
+    $('herr').textContent = '';
+  } catch (e) { $('herr').textContent = e.message; }
+}
+function play(id, m) {
+  selected = id;
+  $('player').classList.remove('hidden');
+  $('video').src = '/recordings/' + id + '/video.mp4';
+  $('video').play().catch(() => {});
+  $('ptitle').textContent = m.name + ' · ' + new Date(m.started).toLocaleString();
+  $('pdl').href = '/recordings/' + id + '/video.mp4?download=1';
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', c.dataset.id === id));
+  $('player').scrollIntoView({behavior: 'smooth'});
+}
+$('pdel').onclick = async () => {
+  if (!selected || !confirm('Delete this recording? This cannot be undone.')) return;
+  try { await api('/api/recordings/' + selected, undefined, 'DELETE'); } catch (e) { $('herr').textContent = e.message; return; }
+  $('video').pause(); $('video').removeAttribute('src'); $('player').classList.add('hidden'); selected = null;
+  loadHistory();
+};
+
+function show(t) {
+  tab = t;
+  $('live').classList.toggle('hidden', t !== 'live');
+  $('hist').classList.toggle('hidden', t !== 'hist');
+  $('tab-live').classList.toggle('on', t === 'live');
+  $('tab-hist').classList.toggle('on', t === 'hist');
+  if (t === 'hist') { $('img').removeAttribute('src'); shown = false; loadHistory(); } else { $('video').pause(); refresh(); }
+}
+$('tab-live').onclick = () => show('live');
+$('tab-hist').onclick = () => show('hist');
+
+refresh();
+setInterval(refresh, 3000);
+setInterval(() => { if (tab === 'hist') loadHistory(); }, 10000);
 </script>
 </body>
 </html>

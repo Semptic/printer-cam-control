@@ -6,12 +6,31 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
 - a web page with the live stream, a **Start/Stop** button and an **Auto** switch,
 - **auto mode**: the camera runs while PrusaLink reports an active print and stops a grace
   period (default 10 min) after it ends, which frees the camera and turns its LED off,
+- **timelapse recordings** with a player and a history page; **Auto-record** starts one with each print
+  and ends it a couple of minutes after the print finishes,
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s.
 
 A manual Start/Stop overrides auto mode until the printer next changes between active and idle.
 If the printer does not answer at all (powered off, no network), it counts as `OFFLINE` and the
 camera stops at once (the grace period only applies after a finished print). If it answers with an HTTP error (wrong API key, server error), auto
 mode shows the error and leaves the camera as it is.
+
+## Recordings
+
+A recording is a timelapse: every `RECORD_INTERVAL` (10 s) a snapshot goes into ffmpeg, which writes an H.264
+MP4 that plays back at 30 fps, so a 10-hour print becomes about two minutes of video of a few tens of MB.
+Frames are piped straight to ffmpeg, so nothing piles up on disk, and a crash leaves a playable file.
+
+- **Record** on the Live tab starts and stops one by hand (the camera must run).
+- **Auto-record prints** (needs PrusaLink) starts a recording when a print starts and ends it
+  `RECORD_TAIL` (2 min) after the print ends, or at once if the printer goes offline. Stopping an auto
+  recording by hand keeps it from restarting until the printer changes state.
+- The **History** tab lists recordings with thumbnail, length and size, plays them (seeking works), and
+  offers Download and Delete. Recordings are kept until you delete them; the page shows the used and free space.
+- A recording is named after the print job when PrusaLink reports one (`GET /api/v1/job`), otherwise by date.
+
+Recordings live in `RECORD_DIR` (`/data/recordings`), so keep `/data` on a volume with room. The image
+contains ffmpeg; without it recording is switched off.
 
 ## Run
 
@@ -56,11 +75,14 @@ services:
 | `STREAM_URL` | `http://ustreamer:1984` | ustreamer base URL (`/stream`, `/snapshot`) |
 | `CAMERA_CONTAINERS` | `ustreamer` | comma-separated containers to start/stop; the first is the capture process |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
-| `STATE_FILE` | `/data/state.json` | stores the Auto switch and a manual override |
+| `STATE_FILE` | `/data/state.json` | stores the Auto and Auto-record switches and a manual override |
 | `PRUSALINK_URL`, `PRUSALINK_API_KEY` | unset | enable auto mode (reads `GET /api/v1/status`, header `X-Api-Key`) |
 | `ACTIVE_STATES` | `PRINTING,PAUSED,BUSY,ATTENTION` | printer states that count as "printing" |
 | `IDLE_GRACE` | `10m` | time after a print ends before auto stops the camera |
 | `POLL_INTERVAL` | `30s` | how often the printer is polled |
+| `RECORD_DIR` | `/data/recordings` | where recordings are stored |
+| `RECORD_INTERVAL` | `10s` | time between timelapse frames (smaller = slower playback, bigger files) |
+| `RECORD_TAIL` | `2m` | how long auto-record continues after a print ends |
 | `CONNECT_TOKEN`, `CONNECT_FINGERPRINT` | unset | enable the Prusa Connect upload |
 | `UPLOAD_INTERVAL` | `10s` | snapshot upload interval |
 

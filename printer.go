@@ -55,3 +55,34 @@ func (p *PrusaLink) State(ctx context.Context) (string, error) {
 	}
 	return strings.ToUpper(out.Printer.State), nil
 }
+
+// JobName returns the file name of the current print job, or "" if it cannot be read
+// (best effort: it only labels recordings).
+func (p *PrusaLink) JobName(ctx context.Context) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base+"/api/v1/job", nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("X-Api-Key", p.key)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var out struct {
+		File struct {
+			DisplayName string `json:"display_name"`
+			Name        string `json:"name"`
+		} `json:"file"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&out) != nil {
+		return ""
+	}
+	if out.File.DisplayName != "" {
+		return out.File.DisplayName
+	}
+	return out.File.Name
+}

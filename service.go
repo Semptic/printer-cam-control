@@ -13,6 +13,8 @@ type Service struct {
 	cam          *Camera
 	printer      *PrusaLink // nil: no PrusaLink configured, auto mode unavailable
 	uploader     *Uploader  // nil: no Prusa Connect upload
+	rec          *Recorder  // nil: recording is not available (no ffmpeg)
+	recTail      time.Duration
 	statePath    string
 	grace        time.Duration
 	activeStates map[string]bool
@@ -20,6 +22,8 @@ type Service struct {
 
 	mu         sync.Mutex
 	auto       Auto
+	autoRec    AutoRecord
+	jobName    string
 	obs        Observation
 	printerSt  string
 	printerErr string
@@ -30,13 +34,15 @@ type ServiceConfig struct {
 	Camera       *Camera
 	Printer      *PrusaLink
 	Uploader     *Uploader
+	Recorder     *Recorder
+	RecordTail   time.Duration
 	StatePath    string
 	Grace        time.Duration
 	ActiveStates []string
 }
 
 func NewService(c ServiceConfig) (*Service, error) {
-	s := &Service{cam: c.Camera, printer: c.Printer, uploader: c.Uploader, statePath: c.StatePath,
+	s := &Service{cam: c.Camera, printer: c.Printer, uploader: c.Uploader, rec: c.Recorder, recTail: c.RecordTail, statePath: c.StatePath,
 		grace: c.Grace, activeStates: map[string]bool{}, now: time.Now}
 	for _, st := range c.ActiveStates {
 		s.activeStates[st] = true
@@ -50,14 +56,19 @@ func NewService(c ServiceConfig) (*Service, error) {
 	} else {
 		s.auto = Auto{Enabled: true}
 	}
+	s.autoRec.Enabled = p.AutoRecord == nil || *p.AutoRecord
 	if s.printer == nil {
 		s.auto.Enabled = false
+	}
+	if s.printer == nil || s.rec == nil {
+		s.autoRec.Enabled = false
 	}
 	return s, nil
 }
 
 func (s *Service) save() {
-	if err := saveState(s.statePath, persisted{Auto: s.auto.Enabled, Override: s.auto.Override}); err != nil {
+	ar := s.autoRec.Enabled
+	if err := saveState(s.statePath, persisted{Auto: s.auto.Enabled, Override: s.auto.Override, AutoRecord: &ar}); err != nil {
 		log.Printf("save state: %v", err)
 	}
 }
@@ -71,8 +82,18 @@ func (s *Service) Tick(ctx context.Context) {
 		state, perr = s.printer.State(ctx)
 	}
 
+	job := ""
+	if s.rec != nil && s.printer != nil && perr == nil && s.activeStates[state] {
+		if _, recording := s.rec.Active(); !recording {
+			job = s.printer.JobName(ctx) // label for an auto recording that may start below
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if job != "" {
+		s.jobName = job
+	}
 	s.camErr = ""
 	if camErr != nil {
 		s.camErr = camErr.Error()
@@ -88,15 +109,74 @@ func (s *Service) Tick(ctx context.Context) {
 	if s.auto.Override != before {
 		s.save()
 	}
-	if action == "" {
+	if action != "" {
+		log.Printf("auto: %s camera (printer %s)", action, state)
+		if err := s.cam.Set(ctx, action == "start"); err != nil {
+			s.camErr = err.Error()
+		} else {
+			s.obs.Running = action == "start"
+		}
+	}
+	s.tickRecording(state)
+}
+
+// tickRecording applies the auto-record decision; the caller holds s.mu.
+func (s *Service) tickRecording(printerState string) {
+	if s.rec == nil {
 		return
 	}
-	log.Printf("auto: %s camera (printer %s)", action, state)
-	if err := s.cam.Set(ctx, action == "start"); err != nil {
-		s.camErr = err.Error()
-		return
+	cur, recording := s.rec.Active()
+	ro := RecObs{Known: s.obs.Known, Active: s.obs.Active, Offline: s.obs.Offline, CameraRunning: s.obs.Running,
+		Recording: recording, RecAuto: cur.Trigger == "auto", Now: s.obs.Now}
+	switch s.autoRec.Decide(ro, s.recTail) {
+	case "start":
+		log.Printf("auto: start recording (printer %s)", printerState)
+		if _, err := s.rec.Start(s.jobName, "auto"); err != nil {
+			log.Printf("auto record: %v", err)
+		}
+	case "stop":
+		log.Printf("auto: stop recording (printer %s)", printerState)
+		if _, err := s.rec.Stop(); err != nil {
+			log.Printf("auto record: %v", err)
+		}
 	}
-	s.obs.Running = action == "start"
+}
+
+// SetRecording starts or stops a recording by hand. Stopping an auto recording during a print keeps
+// auto mode from restarting it until the printer changes state.
+func (s *Service) SetRecording(on bool) error {
+	if s.rec == nil {
+		return errors.New("recording is not available")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !on {
+		cur, recording := s.rec.Active()
+		if _, err := s.rec.Stop(); err != nil {
+			return err
+		}
+		if recording && cur.Trigger == "auto" && s.obs.Active {
+			s.autoRec.Suppressed = true
+		}
+		return nil
+	}
+	if !s.obs.Running {
+		return errors.New("the camera is stopped")
+	}
+	_, err := s.rec.Start(s.jobName, "manual")
+	return err
+}
+
+func (s *Service) SetAutoRecord(enabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if enabled && (s.printer == nil || s.rec == nil) {
+		return errors.New("auto recording needs PrusaLink and recording support")
+	}
+	s.autoRec.Enabled = enabled
+	s.autoRec.Suppressed = false
+	s.save()
+	return nil
 }
 
 // SetCamera is a manual start/stop; it overrides auto until the printer changes between active and idle.
@@ -143,7 +223,16 @@ type Status struct {
 		Error      string `json:"error,omitempty"`
 	} `json:"printer"`
 	StopsInSeconds *int `json:"stopsInSeconds,omitempty"`
-	Upload         struct {
+	Recording      struct {
+		Available     bool       `json:"available"`
+		Active        bool       `json:"active"`
+		Name          string     `json:"name,omitempty"`
+		Started       *time.Time `json:"started,omitempty"`
+		Frames        int        `json:"frames,omitempty"`
+		Auto          bool       `json:"auto"`
+		AutoAvailable bool       `json:"autoAvailable"`
+	} `json:"recording"`
+	Upload struct {
 		Enabled bool       `json:"enabled"`
 		LastOK  *time.Time `json:"lastOk,omitempty"`
 		Error   string     `json:"error,omitempty"`
@@ -167,6 +256,16 @@ func (s *Service) Status() Status {
 	if left, ok := s.auto.StopsIn(s.obs, s.grace); ok {
 		n := int(left.Seconds())
 		st.StopsInSeconds = &n
+	}
+	if s.rec != nil {
+		st.Recording.Available = true
+		st.Recording.Auto = s.autoRec.Enabled
+		st.Recording.AutoAvailable = s.printer != nil
+		if m, ok := s.rec.Active(); ok {
+			st.Recording.Active, st.Recording.Name, st.Recording.Frames = true, m.Name, m.Frames
+			t := m.Started
+			st.Recording.Started = &t
+		}
 	}
 	if s.uploader != nil {
 		st.Upload.Enabled = true

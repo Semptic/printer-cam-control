@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strconv"
 	"strings"
@@ -58,6 +59,19 @@ func main() {
 		cfg.Uploader = NewUploader(strings.TrimRight(streamURL.String(), "/")+"/snapshot", env("CONNECT_URL", connectSnapshotURL), tok, fp)
 	} else {
 		log.Printf("CONNECT_TOKEN/CONNECT_FINGERPRINT not set: no upload to Prusa Connect")
+	}
+	if bin, err := exec.LookPath("ffmpeg"); err != nil {
+		log.Printf("ffmpeg not found: recording is off")
+	} else {
+		dir := env("RECORD_DIR", "/data/recordings")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			log.Fatalf("RECORD_DIR: %v", err)
+		}
+		fps := playbackFPS
+		cfg.Recorder = NewRecorder(dir, strings.TrimRight(streamURL.String(), "/")+"/snapshot",
+			ffmpegEncoder{bin: bin, fps: fps}, envDuration("RECORD_INTERVAL", 10*time.Second))
+		cfg.Recorder.Recover()
+		cfg.RecordTail = envDuration("RECORD_TAIL", 2*time.Minute)
 	}
 	svc, err := NewService(cfg)
 	if err != nil {

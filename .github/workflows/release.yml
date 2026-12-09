@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Install ffmpeg (for the recording test)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: go vet ./... && go test -race ./...
 
       - name: Build binaries
