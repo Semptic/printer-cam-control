@@ -95,3 +95,19 @@ func TestStopsIn(t *testing.T) {
 		t.Fatal("no stop is pending while printing")
 	}
 }
+
+func TestOfflineStopsWithoutGrace(t *testing.T) {
+	a := &Auto{Enabled: true}
+	o := obs(false, true, 0)
+	o.Offline = true
+	if got := a.Decide(o, 10*time.Minute); got != "stop" {
+		t.Fatalf("got %q, want an immediate stop", got)
+	}
+	if _, ok := a.StopsIn(o, 10*time.Minute); ok {
+		t.Fatal("no countdown while offline")
+	}
+	a = &Auto{Enabled: true, Override: "start"}
+	if got := a.Decide(o, 10*time.Minute); got != "" {
+		t.Fatalf("manual start ignored: %q", got)
+	}
+}

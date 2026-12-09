@@ -9,8 +9,8 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s.
 
 A manual Start/Stop overrides auto mode until the printer next changes between active and idle.
-If the printer does not answer at all (powered off, no network), it counts as `OFFLINE` and idle, so the
-camera stops after the grace period. If it answers with an HTTP error (wrong API key, server error), auto
+If the printer does not answer at all (powered off, no network), it counts as `OFFLINE` and the
+camera stops at once (the grace period only applies after a finished print). If it answers with an HTTP error (wrong API key, server error), auto
 mode shows the error and leaves the camera as it is.
 
 ## Run

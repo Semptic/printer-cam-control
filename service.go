@@ -82,7 +82,7 @@ func (s *Service) Tick(ctx context.Context) {
 		s.printerErr = perr.Error()
 	}
 	s.obs = Observation{Known: s.printer != nil && perr == nil && camErr == nil,
-		Active: s.activeStates[state], Running: running, Now: s.now()}
+		Active: s.activeStates[state], Offline: state == StateOffline, Running: running, Now: s.now()}
 	before := s.auto.Override
 	action := s.auto.Decide(s.obs, s.grace)
 	if s.auto.Override != before {

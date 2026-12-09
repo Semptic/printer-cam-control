@@ -219,26 +219,26 @@ func TestDockerClient(t *testing.T) {
 	}
 }
 
-func TestServiceOfflinePrinterCountsAsIdle(t *testing.T) {
+func TestServiceOfflinePrinterStopsTheCameraAtOnce(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close() // nothing listens: connection refused, like a powered-off printer
 	eng := &fakeEngine{running: map[string]bool{"ustreamer": true}}
 	s := newTestService(t, eng, url)
-	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-
 	s.Tick(context.Background())
 	st := s.Status()
 	if st.Printer.State != "OFFLINE" || st.Printer.Error != "" {
 		t.Fatalf("offline printer must not be an error: %+v", st.Printer)
 	}
-	if !eng.running["ustreamer"] {
-		t.Fatal("camera stopped inside the grace period")
-	}
-	now = now.Add(2 * time.Minute)
-	s.Tick(context.Background())
 	if eng.running["ustreamer"] {
-		t.Fatal("camera still running although the printer is off")
+		t.Fatal("camera still running although the printer is off (no grace period expected)")
+	}
+	// A manual start holds while the printer stays off.
+	if err := s.SetCamera(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	s.Tick(context.Background())
+	if !eng.running["ustreamer"] {
+		t.Fatal("manual start was undone while the printer is off")
 	}
 }

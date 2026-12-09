@@ -17,6 +17,7 @@ type Observation struct {
 	Known   bool // the printer state could be read
 	Active  bool // printing, paused, preparing ...
 	Running bool // the camera stack runs
+	Offline bool // the printer does not answer at all (powered off): nothing to watch
 	Now     time.Time
 }
 
@@ -38,6 +39,8 @@ func (a *Auto) Decide(o Observation, grace time.Duration) string {
 		return ""
 	}
 	switch {
+	case o.Offline && o.Running:
+		return "stop" // no grace period: a powered-off printer has nothing to show
 	case o.Active && !o.Running:
 		return "start"
 	case !o.Active && o.Running && o.Now.Sub(a.idleSince) >= grace:
@@ -48,7 +51,7 @@ func (a *Auto) Decide(o Observation, grace time.Duration) string {
 
 // StopsIn is the time until auto stops a running camera, or false when no stop is pending.
 func (a *Auto) StopsIn(o Observation, grace time.Duration) (time.Duration, bool) {
-	if !o.Known || !a.Enabled || a.Override != "" || o.Active || !o.Running || a.idleSince.IsZero() {
+	if !o.Known || !a.Enabled || a.Override != "" || o.Active || o.Offline || !o.Running || a.idleSince.IsZero() {
 		return 0, false
 	}
 	left := grace - o.Now.Sub(a.idleSince)
