@@ -218,3 +218,27 @@ func TestDockerClient(t *testing.T) {
 		t.Fatalf("calls=%v, want third = %s", calls, want)
 	}
 }
+
+func TestServiceOfflinePrinterCountsAsIdle(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close() // nothing listens: connection refused, like a powered-off printer
+	eng := &fakeEngine{running: map[string]bool{"ustreamer": true}}
+	s := newTestService(t, eng, url)
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+
+	s.Tick(context.Background())
+	st := s.Status()
+	if st.Printer.State != "OFFLINE" || st.Printer.Error != "" {
+		t.Fatalf("offline printer must not be an error: %+v", st.Printer)
+	}
+	if !eng.running["ustreamer"] {
+		t.Fatal("camera stopped inside the grace period")
+	}
+	now = now.Add(2 * time.Minute)
+	s.Tick(context.Background())
+	if eng.running["ustreamer"] {
+		t.Fatal("camera still running although the printer is off")
+	}
+}

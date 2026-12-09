@@ -20,7 +20,13 @@ func NewPrusaLink(base, key string) *PrusaLink {
 	return &PrusaLink{base: strings.TrimRight(base, "/"), key: key, client: &http.Client{Timeout: 8 * time.Second}}
 }
 
-// State returns the printer state in upper case, e.g. IDLE or PRINTING.
+// StateOffline is reported when the printer does not answer at all (powered off, unplugged,
+// no network): timeouts, refused connections and unreachable hosts. It counts as idle, so auto
+// mode stops the camera after the grace period. HTTP errors (wrong key, server error) are real
+// errors instead and leave the camera alone.
+const StateOffline = "OFFLINE"
+
+// State returns the printer state in upper case, e.g. IDLE, PRINTING or OFFLINE.
 func (p *PrusaLink) State(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base+"/api/v1/status", nil)
 	if err != nil {
@@ -29,7 +35,10 @@ func (p *PrusaLink) State(ctx context.Context) (string, error) {
 	req.Header.Set("X-Api-Key", p.key)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return "", err
+		if ctx.Err() != nil {
+			return "", err // we are shutting down, not the printer
+		}
+		return StateOffline, nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
