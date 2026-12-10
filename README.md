@@ -32,6 +32,10 @@ Frames are piped straight to ffmpeg, so nothing piles up on disk, and a crash le
 Recordings live in `RECORD_DIR` (`/data/recordings`), so keep `/data` on a volume with room. The image
 contains ffmpeg; without it recording is switched off.
 
+## Install on a phone
+
+The page is an installable web app. Open it over HTTPS in Chrome or Safari and choose "Install app" (Android) or "Add to Home Screen" (iOS). It opens full screen with its own icon. Nothing is cached offline: the page, the API and the stream are always live. If the page sits behind a login proxy, the manifest is requested with credentials so the proxy session applies.
+
 ## Run
 
 The service starts and stops the camera container through the Docker socket, so mount it and

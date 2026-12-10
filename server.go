@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html
+//go:embed web
 var webFS embed.FS
 
 // NewHandler serves the page, the JSON API and a proxy to ustreamer.
@@ -23,6 +23,27 @@ func NewHandler(s *Service, streamURL *url.URL) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(index)
 	})
+
+	// Static assets that make the page an installable app (PWA).
+	for path, ctype := range map[string]string{
+		"manifest.webmanifest":  "application/manifest+json",
+		"sw.js":                 "text/javascript; charset=utf-8",
+		"icon-192.png":          "image/png",
+		"icon-512.png":          "image/png",
+		"icon-maskable-512.png": "image/png",
+		"apple-touch-icon.png":  "image/png",
+	} {
+		data, err := webFS.ReadFile("web/" + path)
+		if err != nil {
+			panic(err)
+		}
+		ctype := ctype
+		mux.HandleFunc("GET /"+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", ctype)
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = w.Write(data)
+		})
+	}
 
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.Status())
