@@ -185,6 +185,14 @@ func TestFFmpegAppendsSegments(t *testing.T) {
 	if got := count(); got != 75 {
 		t.Fatalf("frames after appending = %d, want 75", got)
 	}
+	// the parts follow each other without a gap or an overlap
+	if out, err := exec.Command(bin, "-v", "error", "-i", final, "-f", "null", "-").CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("joined video does not decode cleanly: %v %s", err, out)
+	}
+	info, _ := exec.Command(bin, "-hide_banner", "-i", final).CombinedOutput()
+	if !strings.Contains(string(info), "Duration: 00:00:02.50") {
+		t.Fatalf("duration is not 2.5 s: %s", info)
+	}
 	segment(0)
 	if got := count(); got != 75 {
 		t.Fatalf("frames after an empty segment = %d, want 75", got)
