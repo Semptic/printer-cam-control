@@ -9,7 +9,7 @@ import (
 
 func TestInstallableAppAssets(t *testing.T) {
 	u, _ := url.Parse("http://127.0.0.1:1")
-	h := NewHandler(&Service{}, u)
+	h := NewHandler(&Service{}, u, 10)
 
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

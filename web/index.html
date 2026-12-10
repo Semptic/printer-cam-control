@@ -26,6 +26,9 @@
   .view .off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #888; font-size: 20px; }
   .view.stopped img { display: none; }
   .view.stopped .off { display: flex; }
+  .view .paused { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #888; font-size: 20px; }
+  .view.idle:not(.stopped) img { display: none; }
+  .view.idle:not(.stopped) .paused { display: flex; }
   #live > .view { margin-top: -12px; }
   .badges { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
   .rec-dot, .live-dot { background: #d32f2f; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 13px; display: none; }
@@ -89,6 +92,7 @@
     <div class="view stopped" id="view">
       <img id="img" alt="Live camera">
       <div class="off">Camera stopped</div>
+      <div class="paused">Paused · click to resume</div>
       <div class="badges"><div class="rec-dot">● REC</div><div class="live-dot">● LIVE</div></div>
     </div>
     <div class="controls">
@@ -179,7 +183,8 @@ function render(s) {
   $('view').classList.toggle('stopped', !running);
   $('view').classList.toggle('recording', s.recording.active);
   $('view').classList.toggle('onair', s.youtube.state === 'live');
-  if (running && !shown && tab === 'live') { $('img').src = '/stream?t=' + Date.now(); shown = true; }
+  $('view').classList.toggle('idle', !watching());
+  if (running && !shown && tab === 'live' && watching()) { $('img').src = '/stream?t=' + Date.now(); shown = true; }
   if ((!running || tab !== 'live') && shown) { $('img').removeAttribute('src'); shown = false; }
   const t = $('toggle');
   t.disabled = false;
@@ -247,10 +252,16 @@ $('connectup').onchange = async e => {
 };
 $('img').onerror = () => { shown = false; setTimeout(refresh, 2000); };
 
-// A browser drops or freezes the stream while the page is in the background, usually without an
-// error event: close it there and open a new one on the way back.
+// The stream uses a lot of bandwidth: it only runs while the page is in front and has the focus.
+// Browsers also drop or freeze it in the background without an error event, so open a new one on the
+// way back.
+function watching() { return !document.hidden && document.hasFocus(); }
 function dropStream() { $('img').removeAttribute('src'); shown = false; }
-document.addEventListener('visibilitychange', () => { if (document.hidden) dropStream(); else refresh(); });
+function pauseStream() { dropStream(); $('view').classList.add('idle'); }
+function resumeStream() { if (st) render(st); refresh(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseStream(); else resumeStream(); });
+window.addEventListener('blur', pauseStream);
+window.addEventListener('focus', resumeStream);
 window.addEventListener('pageshow', e => { if (e.persisted) { dropStream(); refresh(); } });
 
 // History

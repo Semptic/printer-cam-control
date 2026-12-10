@@ -157,7 +157,7 @@ func TestRecordingRoutes(t *testing.T) {
 	s.rec = rec
 	s.obs.Running = true
 	u, _ := url.Parse(cam.URL)
-	h := NewHandler(s, u)
+	h := NewHandler(s, u, 10)
 	do := func(method, path, body string, hdr bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		if hdr {
