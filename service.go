@@ -26,6 +26,7 @@ type Service struct {
 	auto       Auto
 	autoRec    AutoRecord
 	autoStream AutoRecord // the same rules as auto-record, applied to the live stream
+	connectUp  bool       // send snapshots to Prusa Connect
 	jobName    string
 	obs        Observation
 	printerSt  string
@@ -64,6 +65,7 @@ func NewService(c ServiceConfig) (*Service, error) {
 	}
 	s.autoRec.Enabled = p.AutoRecord == nil || *p.AutoRecord
 	s.autoStream.Enabled = p.AutoStream != nil && *p.AutoStream // off unless chosen: a stream is public
+	s.connectUp = s.uploader != nil && (p.ConnectUpload == nil || *p.ConnectUpload)
 	if s.printer == nil {
 		s.auto.Enabled = false
 	}
@@ -78,7 +80,12 @@ func NewService(c ServiceConfig) (*Service, error) {
 
 func (s *Service) save() {
 	ar, as := s.autoRec.Enabled, s.autoStream.Enabled
-	if err := saveState(s.statePath, persisted{Auto: s.auto.Enabled, Override: s.auto.Override, AutoRecord: &ar, AutoStream: &as}); err != nil {
+	p := persisted{Auto: s.auto.Enabled, Override: s.auto.Override, AutoRecord: &ar, AutoStream: &as}
+	if s.uploader != nil { // without one, keep the choice undecided so adding a token later starts uploading
+		up := s.connectUp
+		p.ConnectUpload = &up
+	}
+	if err := saveState(s.statePath, p); err != nil {
 		log.Printf("save state: %v", err)
 	}
 }
@@ -218,11 +225,23 @@ func (s *Service) SetAuto(enabled bool) error {
 	return nil
 }
 
-// CameraRunning is the last known state, used by the uploader.
-func (s *Service) CameraRunning() bool {
+// SetConnectUpload switches the Prusa Connect snapshot upload on or off.
+func (s *Service) SetConnectUpload(enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.obs.Running
+	if s.uploader == nil {
+		return errors.New("Prusa Connect is not configured")
+	}
+	s.connectUp = enabled
+	s.save()
+	return nil
+}
+
+// ShouldUpload reports whether the uploader should send a snapshot now.
+func (s *Service) ShouldUpload() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.obs.Running && s.connectUp
 }
 
 type Status struct {
@@ -248,7 +267,8 @@ type Status struct {
 	} `json:"recording"`
 	YouTube YouTubeStatus `json:"youtube"`
 	Upload  struct {
-		Enabled bool       `json:"enabled"`
+		Enabled bool       `json:"enabled"` // configured
+		On      bool       `json:"on"`      // switched on by the user
 		LastOK  *time.Time `json:"lastOk,omitempty"`
 		Error   string     `json:"error,omitempty"`
 	} `json:"upload"`
@@ -284,7 +304,7 @@ func (s *Service) Status() Status {
 	}
 	st.YouTube = s.youtubeStatus()
 	if s.uploader != nil {
-		st.Upload.Enabled = true
+		st.Upload.Enabled, st.Upload.On = true, s.connectUp
 		if l := s.uploader.Last(); !l.At.IsZero() {
 			if l.OK {
 				t := l.At

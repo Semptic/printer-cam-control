@@ -242,3 +242,35 @@ func TestServiceOfflinePrinterStopsTheCameraAtOnce(t *testing.T) {
 		t.Fatal("manual start was undone while the printer is off")
 	}
 }
+
+func TestConnectUploadSwitch(t *testing.T) {
+	cfg := ServiceConfig{Camera: NewCamera(&fakeEngine{running: map[string]bool{"ustreamer": true}}, []string{"ustreamer"}),
+		Uploader: NewUploader("http://cam", "http://connect", "tok", "fp"), StatePath: filepath.Join(t.TempDir(), "state.json")}
+	newService := func() *Service {
+		t.Helper()
+		s, err := NewService(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Tick(context.Background())
+		return s
+	}
+
+	s := newService()
+	if !s.Status().Upload.On || !s.ShouldUpload() {
+		t.Fatal("upload must be on by default")
+	}
+	if err := s.SetConnectUpload(false); err != nil {
+		t.Fatal(err)
+	}
+	if s.ShouldUpload() {
+		t.Fatal("still uploading after switching off")
+	}
+	if s = newService(); s.Status().Upload.On || s.ShouldUpload() {
+		t.Fatal("the choice was not remembered")
+	}
+
+	if err := newTestService(t, &fakeEngine{running: map[string]bool{}}, "").SetConnectUpload(true); err == nil {
+		t.Fatal("enabling without Prusa Connect must fail")
+	}
+}

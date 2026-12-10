@@ -12,6 +12,8 @@ type persisted struct {
 	Override   string `json:"override"`
 	AutoRecord *bool  `json:"autoRecord,omitempty"` // nil: never chosen, defaults to on
 	AutoStream *bool  `json:"autoStream,omitempty"` // nil: never chosen, defaults to off
+	// ConnectUpload nil: never chosen, defaults to on.
+	ConnectUpload *bool `json:"connectUpload,omitempty"`
 }
 
 // loadState returns ok=false when there is no state file yet.

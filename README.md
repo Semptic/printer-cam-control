@@ -9,7 +9,7 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
 - **timelapse recordings** with a player and a history page; **Auto-record** starts one with each print
   and ends it a couple of minutes after the print finishes,
 - **YouTube live stream** with a **Go live** button; **Auto-stream prints** goes live with each print,
-- **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s.
+- **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s. The **Send to Prusa Connect** checkbox (on by default) switches this off.
 
 A manual Start/Stop overrides auto mode until the printer next changes between active and idle.
 If the printer does not answer at all (powered off, no network), it counts as `OFFLINE` and the
@@ -99,7 +99,7 @@ services:
 | `STREAM_URL` | `http://ustreamer:1984` | ustreamer base URL (`/stream`, `/snapshot`) |
 | `CAMERA_CONTAINERS` | `ustreamer` | comma-separated containers to start/stop; the first is the capture process |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
-| `STATE_FILE` | `/data/state.json` | stores the Auto and Auto-record switches and a manual override |
+| `STATE_FILE` | `/data/state.json` | stores the page's checkboxes and a manual override |
 | `PRUSALINK_URL`, `PRUSALINK_API_KEY` | unset | enable auto mode (reads `GET /api/v1/status`, header `X-Api-Key`) |
 | `ACTIVE_STATES` | `PRINTING,PAUSED,BUSY,ATTENTION` | printer states that count as "printing" |
 | `IDLE_GRACE` | `10m` | time after a print ends before auto stops the camera |

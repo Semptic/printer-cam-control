@@ -68,6 +68,8 @@
       <span class="yt hidden">|</span>
       <button id="golive" class="yt hidden" disabled>Go live on YouTube</button>
       <label class="yt hidden"><input type="checkbox" id="autostream"> Auto-stream prints</label>
+      <span class="up hidden">|</span>
+      <label class="up hidden"><input type="checkbox" id="connectup"> Send to Prusa Connect</label>
     </div>
     <div class="info" id="info"></div>
     <div class="info err" id="err"></div>
@@ -135,9 +137,12 @@ function render(s) {
   if (s.recording.active) info.push('Recording "' + s.recording.name + '": ' + s.recording.frames + ' frames');
   if (yt.active) info.push(yt.state === 'live' ? 'YouTube: sending since ' + new Date(yt.since).toLocaleTimeString()
     : yt.state === 'retrying' ? 'YouTube: reconnecting…' : 'YouTube: connecting…');
-  if (s.upload.enabled) info.push(s.upload.lastOk ? 'Prusa Connect: last snapshot ' + new Date(s.upload.lastOk).toLocaleTimeString() : 'Prusa Connect: no snapshot yet');
+  document.querySelectorAll('.up').forEach(e => e.classList.toggle('hidden', !s.upload.enabled));
+  $('connectup').checked = s.upload.on;
+  if (s.upload.enabled) info.push('Prusa Connect: ' + (!s.upload.on ? 'off'
+    : s.upload.lastOk ? 'last snapshot ' + new Date(s.upload.lastOk).toLocaleTimeString() : 'no snapshot yet'));
   $('info').textContent = info.join(' · ');
-  $('err').textContent = [s.cameraError, s.printer.error, s.upload.error, yt.error && 'YouTube: ' + yt.error].filter(Boolean).join(' · ');
+  $('err').textContent = [s.cameraError, s.printer.error, s.upload.on && s.upload.error, yt.error && 'YouTube: ' + yt.error].filter(Boolean).join(' · ');
 }
 async function refresh() { try { render(await api('/api/status')); } catch (e) { $('err').textContent = e.message; } }
 
@@ -166,6 +171,10 @@ $('autostream').onchange = async e => {
 };
 $('autorec').onchange = async e => {
   try { render(await api('/api/autorecord', {enabled: e.target.checked})); }
+  catch (err) { $('err').textContent = err.message; refresh(); }
+};
+$('connectup').onchange = async e => {
+  try { render(await api('/api/connectupload', {enabled: e.target.checked})); }
   catch (err) { $('err').textContent = err.message; refresh(); }
 };
 $('img').onerror = () => { shown = false; setTimeout(refresh, 2000); };

@@ -77,6 +77,19 @@ func NewHandler(s *Service, streamURL *url.URL) http.Handler {
 		writeJSON(w, http.StatusOK, s.Status())
 	}))
 
+	mux.HandleFunc("POST /api/connectupload", guarded(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Enabled *bool }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil || in.Enabled == nil {
+			http.Error(w, `body must be {"enabled": true|false}`, http.StatusBadRequest)
+			return
+		}
+		if err := s.SetConnectUpload(*in.Enabled); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.Status())
+	}))
+
 	registerRecordingRoutes(mux, s)
 	registerStreamingRoutes(mux, s)
 

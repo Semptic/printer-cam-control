@@ -84,7 +84,7 @@ func main() {
 	defer stop()
 	go svc.Run(ctx, envDuration("POLL_INTERVAL", 30*time.Second))
 	if cfg.Uploader != nil {
-		go cfg.Uploader.Run(ctx, envDuration("UPLOAD_INTERVAL", 10*time.Second), svc.CameraRunning)
+		go cfg.Uploader.Run(ctx, envDuration("UPLOAD_INTERVAL", 10*time.Second), svc.ShouldUpload)
 	}
 
 	srv := &http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: NewHandler(svc, streamURL), ReadHeaderTimeout: 10 * time.Second}
