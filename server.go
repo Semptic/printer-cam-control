@@ -46,6 +46,7 @@ func NewHandler(s *Service, streamURL *url.URL) http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
+		s.RefreshDetails(r.Context())
 		writeJSON(w, http.StatusOK, s.Status())
 	})
 

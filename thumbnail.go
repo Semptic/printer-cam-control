@@ -14,15 +14,16 @@ type thumbPicker struct {
 
 // accept reports whether the frame taken at this printer status should become the thumbnail.
 func (t *thumbPicker) accept(st PrinterStatus) bool {
-	if st.Z == nil {
+	z := st.Telemetry.Z
+	if z == nil {
 		t.missed++
 		return false
 	}
 	limit := t.z + thumbMaxRise*float64(t.missed+1)
 	t.missed = 0 // the printer answered: a long pause must not widen the allowance
-	if st.State != "PRINTING" || (t.seen && *st.Z > limit) {
+	if st.State != "PRINTING" || (t.seen && *z > limit) {
 		return false
 	}
-	t.z, t.seen = *st.Z, true
+	t.z, t.seen = *z, true
 	return true
 }

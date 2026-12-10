@@ -35,6 +35,12 @@
   a.btn { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; text-decoration: none; }
   label { display: inline-flex; gap: 6px; align-items: center; }
   .info { color: #aaa; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 14px; }
+  .printer { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 0; }
+  .printer div { background: #1b1b1b; border: 1px solid #2c2c2c; border-radius: 8px; padding: 8px 10px; }
+  .printer .wide { grid-column: 1 / -1; }
+  .printer dt { color: #aaa; font-size: 12px; }
+  .printer dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+  .printer progress { width: 100%; accent-color: #fa6831; }
   .err { color: #ff8a80; }
   .hidden { display: none !important; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -71,6 +77,7 @@
       <span class="up hidden">|</span>
       <label class="up hidden"><input type="checkbox" id="connectup"> Send to Prusa Connect</label>
     </div>
+    <dl class="printer hidden" id="printer"></dl>
     <div class="info" id="info"></div>
     <div class="info err" id="err"></div>
   </section>
@@ -106,6 +113,32 @@ const mins = s => s >= 90 ? Math.round(s / 60) + ' min' : s + ' s';
 const size = b => b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
 const dur = s => { s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' min' : s + ' s'; };
 
+const hm = s => s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : Math.ceil(s / 60) + ' min';
+
+// The live values the printer reports; anything it leaves out is not shown.
+function renderPrinter(p) {
+  const el = $('printer'), d = p.details;
+  el.classList.toggle('hidden', !d);
+  if (!d) return;
+  const cells = [], job = d.job || {};
+  const add = (label, value, wide) => cells.push('<div' + (wide ? ' class="wide"' : '') + '><dt>' + label + '</dt><dd>' + value + '</dd></div>');
+  const has = v => v !== undefined && v !== null;
+  const temp = (label, now, target) => { if (has(now)) add(label, Math.round(now) + ' °C' + (target > 0 ? ' / ' + Math.round(target) + ' °C' : '')); };
+  if (d.jobName || has(job.progress)) add('Print job', esc(d.jobName || '') + (has(job.progress)
+    ? ' · ' + Math.round(job.progress) + ' %<br><progress max="100" value="' + Number(job.progress) + '"></progress>' : ''), true);
+  if (has(job.time_remaining)) add('Time left', hm(job.time_remaining) + ' · done ' +
+    new Date(Date.now() + job.time_remaining * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}));
+  if (has(job.time_printing)) add('Printing for', hm(job.time_printing));
+  temp('Nozzle', d.temp_nozzle, d.target_nozzle);
+  temp('Bed', d.temp_bed, d.target_bed);
+  if (has(d.axis_z)) add('Z height', d.axis_z.toFixed(1) + ' mm');
+  if (has(d.speed)) add('Speed', d.speed + ' %');
+  if (has(d.flow)) add('Flow', d.flow + ' %');
+  if (has(d.fan_hotend)) add('Hotend fan', d.fan_hotend + ' rpm');
+  if (has(d.fan_print)) add('Print fan', d.fan_print + ' rpm');
+  el.innerHTML = cells.join('');
+}
+
 function render(s) {
   st = s;
   const running = s.camera === 'running';
@@ -130,6 +163,7 @@ function render(s) {
   $('golive').disabled = !yt.active && !running;
   $('autostream').checked = yt.auto;
   $('autostream').disabled = !yt.autoAvailable;
+  renderPrinter(s.printer);
   const info = [];
   if (s.printer.configured) info.push('Printer: ' + (s.printer.state || 'unknown').toLowerCase());
   if (s.override) info.push('Manual ' + s.override + ' until the printer changes state');

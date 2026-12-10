@@ -12,7 +12,9 @@ import (
 )
 
 func TestThumbPicker(t *testing.T) {
-	at := func(state string, z float64) PrinterStatus { return PrinterStatus{State: state, Z: &z} }
+	at := func(state string, z float64) PrinterStatus {
+		return PrinterStatus{State: state, Telemetry: Telemetry{Z: &z}}
+	}
 	steps := []struct {
 		name string
 		st   PrinterStatus
@@ -62,7 +64,7 @@ func TestRecorderThumbnailShowsFinishedPrint(t *testing.T) {
 		if reads.Add(1) > 3 {
 			z = 150
 		}
-		return PrinterStatus{State: "PRINTING", Z: &z}, nil
+		return PrinterStatus{State: "PRINTING", Telemetry: Telemetry{Z: &z}}, nil
 	}
 	m, err := r.Start("", "auto")
 	if err != nil {

@@ -9,6 +9,8 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
 - **timelapse recordings** with a player and a history page; **Auto-record** starts one with each print
   and ends it a couple of minutes after the print finishes,
 - **YouTube live stream** with a **Go live** button; **Auto-stream prints** goes live with each print,
+- the printer's **live values** below the video (with PrusaLink): job, progress, time left, temperatures, Z height,
+  speed, flow and fans,
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s. The **Send to Prusa Connect** checkbox (on by default) switches this off.
 
 A manual Start/Stop overrides auto mode until the printer next changes between active and idle.

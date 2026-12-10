@@ -28,8 +28,30 @@ const StateOffline = "OFFLINE"
 
 // PrinterStatus is the part of the PrusaLink status the service uses.
 type PrinterStatus struct {
-	State string   // upper case, e.g. IDLE, PRINTING or OFFLINE
-	Z     *float64 // height of the Z axis in mm; nil if the printer does not report it
+	State     string // upper case, e.g. IDLE, PRINTING or OFFLINE
+	Telemetry Telemetry
+	Job       *JobProgress // nil without a job
+}
+
+// Telemetry holds the printer's live values. All are optional: nil means not reported.
+type Telemetry struct {
+	TempNozzle   *float64 `json:"temp_nozzle,omitempty"`
+	TargetNozzle *float64 `json:"target_nozzle,omitempty"`
+	TempBed      *float64 `json:"temp_bed,omitempty"`
+	TargetBed    *float64 `json:"target_bed,omitempty"`
+	Z            *float64 `json:"axis_z,omitempty"`     // mm
+	Speed        *float64 `json:"speed,omitempty"`      // percent
+	Flow         *float64 `json:"flow,omitempty"`       // percent
+	FanHotend    *float64 `json:"fan_hotend,omitempty"` // rpm
+	FanPrint     *float64 `json:"fan_print,omitempty"`  // rpm
+}
+
+// JobProgress is how far the current print is.
+type JobProgress struct {
+	ID            int      `json:"id"`
+	Progress      *float64 `json:"progress,omitempty"`       // percent
+	TimeRemaining *int     `json:"time_remaining,omitempty"` // seconds
+	TimePrinting  *int     `json:"time_printing,omitempty"`  // seconds
 }
 
 // State returns the printer state in upper case, e.g. IDLE, PRINTING or OFFLINE.
@@ -58,9 +80,10 @@ func (p *PrusaLink) Status(ctx context.Context) (PrinterStatus, error) {
 	}
 	var out struct {
 		Printer struct {
-			State string   `json:"state"`
-			AxisZ *float64 `json:"axis_z"`
+			State string `json:"state"`
+			Telemetry
 		} `json:"printer"`
+		Job *JobProgress `json:"job"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return PrinterStatus{}, err
@@ -68,7 +91,7 @@ func (p *PrusaLink) Status(ctx context.Context) (PrinterStatus, error) {
 	if out.Printer.State == "" {
 		return PrinterStatus{}, fmt.Errorf("prusalink status has no printer.state")
 	}
-	return PrinterStatus{State: strings.ToUpper(out.Printer.State), Z: out.Printer.AxisZ}, nil
+	return PrinterStatus{State: strings.ToUpper(out.Printer.State), Telemetry: out.Printer.Telemetry, Job: out.Job}, nil
 }
 
 // JobName returns the file name of the current print job, or "" if it cannot be read

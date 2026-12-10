@@ -22,6 +22,8 @@ type Service struct {
 	activeStates map[string]bool
 	now          func() time.Time
 
+	details detailCache
+
 	mu         sync.Mutex
 	auto       Auto
 	autoRec    AutoRecord
@@ -257,6 +259,8 @@ type Status struct {
 		Configured bool   `json:"configured"`
 		State      string `json:"state,omitempty"`
 		Error      string `json:"error,omitempty"`
+		// Details are the live values for the page; nil when the printer cannot be read.
+		Details *PrinterDetails `json:"details,omitempty"`
 	} `json:"printer"`
 	StopsInSeconds *int `json:"stopsInSeconds,omitempty"`
 	Recording      struct {
@@ -291,6 +295,7 @@ func (s *Service) Status() Status {
 	}
 	st.Auto, st.AutoAvailable, st.Override = s.auto.Enabled, s.printer != nil, s.auto.Override
 	st.Printer.Configured, st.Printer.State, st.Printer.Error = s.printer != nil, s.printerSt, s.printerErr
+	st.Printer.Details = s.details.get()
 	if left, ok := s.auto.StopsIn(s.obs, s.grace); ok {
 		n := int(left.Seconds())
 		st.StopsInSeconds = &n
