@@ -45,11 +45,11 @@ func TestThumbPicker(t *testing.T) {
 	}
 }
 
-// The camera first serves the placeholder, then numbered frames; the bed drops after frame 3.
+// The camera serves the placeholder for a long while, then numbered frames; the bed drops after frame 3.
 func TestRecorderThumbnailShowsFinishedPrint(t *testing.T) {
 	var requests atomic.Int64
 	cam := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		n := requests.Add(1) - 2
+		n := requests.Add(1) - maxSnapFailure*2 // offline for longer than a failing camera is tolerated
 		w.Header().Set("X-UStreamer-Online", strconv.FormatBool(n > 0))
 		_, _ = w.Write([]byte(strconv.FormatInt(n, 10)))
 	}))

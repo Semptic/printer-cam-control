@@ -156,6 +156,10 @@ func (r *Recorder) run(ctx context.Context, rec *activeRec) {
 			if ctx.Err() != nil {
 				return false
 			}
+			picker.accept(PrinterStatus{}) // a gap: the print may be higher by the next frame
+			if errors.Is(err, errCameraOffline) {
+				return true // the camera stack runs but has no picture: skip the frame, keep recording
+			}
 			fails++
 			return fails < maxSnapFailure
 		}
