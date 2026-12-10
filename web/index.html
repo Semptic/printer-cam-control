@@ -13,29 +13,35 @@
 <link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
+  /* Mobile first: the base rules are for phones, the media queries at the end add to them for wider screens. */
   :root { color-scheme: dark; }
-  body { margin: 0; font: 15px system-ui, sans-serif; background: #111; color: #e8e8e8; }
-  main { max-width: 1200px; margin: 0 auto; padding: 12px; }
-  nav { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid #333; }
-  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px system-ui, sans-serif; background: #111; color: #e8e8e8; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 12px 24px; }
+  nav { display: flex; margin-bottom: 12px; border-bottom: 1px solid #333; }
+  nav button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; }
   nav button.on { border-color: #fa6831; }
-  .view { position: relative; background: #000; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; }
+  .view { position: relative; background: #000; aspect-ratio: 16/9; overflow: hidden; margin: 0 -12px; }
   .view img, .view video { width: 100%; height: 100%; object-fit: contain; display: block; }
   .view .off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #888; font-size: 20px; }
   .view.stopped img { display: none; }
   .view.stopped .off { display: flex; }
+  #live > .view { margin-top: -12px; }
   .badges { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
   .rec-dot, .live-dot { background: #d32f2f; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 13px; display: none; }
   .view.recording .rec-dot, .view.onair .live-dot { display: block; }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 12px; }
-  button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; cursor: pointer; }
+  .controls { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: center; }
+  .group label:only-child { grid-column: 1 / -1; }
+  button, a.btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid #444; background: #2a2a2a; color: inherit; cursor: pointer; }
+  a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
   button:disabled { opacity: .5; cursor: default; }
   button.primary { background: #fa6831; border-color: #fa6831; color: #111; }
   button.danger { border-color: #8e2b2b; color: #ff8a80; }
-  a.btn { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; text-decoration: none; }
-  label { display: inline-flex; gap: 6px; align-items: center; }
-  .info { color: #aaa; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 14px; }
-  .printer { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 0; }
+  label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+  input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: #fa6831; }
+  .info { color: #aaa; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 14px; overflow-wrap: anywhere; }
+  .printer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
   .printer div { background: #1b1b1b; border: 1px solid #2c2c2c; border-radius: 8px; padding: 8px 10px; }
   .printer .wide { grid-column: 1 / -1; }
   .printer dt { color: #aaa; font-size: 12px; }
@@ -43,13 +49,32 @@
   .printer progress { width: 100%; accent-color: #fa6831; }
   .err { color: #ff8a80; }
   .hidden { display: none !important; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .card { background: #1b1b1b; border: 1px solid #2c2c2c; border-radius: 8px; overflow: hidden; cursor: pointer; }
   .card.sel { border-color: #fa6831; }
   .card img, .card .noimg { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
   .card .meta { padding: 8px 10px; font-size: 13px; color: #aaa; }
   .card .meta b { display: block; color: #e8e8e8; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #player { margin-bottom: 16px; }
+  .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .actions strong { grid-column: 1 / -1; overflow-wrap: anywhere; }
+
+  @media (min-width: 520px) {
+    .grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  }
+  @media (min-width: 720px) {
+    body { font-size: 15px; }
+    main { padding: 12px; }
+    nav { gap: 4px; }
+    nav button { flex: none; }
+    .view { margin: 0; border-radius: 8px; }
+    #live > .view { margin-top: 0; }
+    .controls { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .group { display: flex; gap: 16px; }
+    .group + .group { border-left: 1px solid #333; padding-left: 12px; margin-left: 4px; }
+    .printer { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  }
 </style>
 </head>
 <body>
@@ -65,17 +90,22 @@
       <div class="off">Camera stopped</div>
       <div class="badges"><div class="rec-dot">● REC</div><div class="live-dot">● LIVE</div></div>
     </div>
-    <div class="bar">
-      <button id="toggle" class="primary" disabled>…</button>
-      <label><input type="checkbox" id="auto"> Auto: follow the printer</label>
-      <span class="rec hidden">|</span>
-      <button id="rec" class="rec hidden" disabled>● Record</button>
-      <label class="rec hidden"><input type="checkbox" id="autorec"> Auto-record prints</label>
-      <span class="yt hidden">|</span>
-      <button id="golive" class="yt hidden" disabled>Go live on YouTube</button>
-      <label class="yt hidden"><input type="checkbox" id="autostream"> Auto-stream prints</label>
-      <span class="up hidden">|</span>
-      <label class="up hidden"><input type="checkbox" id="connectup"> Send to Prusa Connect</label>
+    <div class="controls">
+      <div class="group">
+        <button id="toggle" class="primary" disabled>…</button>
+        <label><input type="checkbox" id="auto"> Auto: follow the printer</label>
+      </div>
+      <div class="group rec hidden">
+        <button id="rec" disabled>● Record</button>
+        <label><input type="checkbox" id="autorec"> Auto-record prints</label>
+      </div>
+      <div class="group yt hidden">
+        <button id="golive" disabled>Go live on YouTube</button>
+        <label><input type="checkbox" id="autostream"> Auto-stream prints</label>
+      </div>
+      <div class="group up hidden">
+        <label><input type="checkbox" id="connectup"> Send to Prusa Connect</label>
+      </div>
     </div>
     <dl class="printer hidden" id="printer"></dl>
     <div class="info" id="info"></div>
@@ -85,7 +115,7 @@
   <section id="hist" class="hidden">
     <div id="player" class="hidden">
       <div class="view"><video id="video" controls playsinline></video></div>
-      <div class="bar">
+      <div class="actions">
         <strong id="ptitle"></strong>
         <a class="btn" id="pdl">Download</a>
         <button class="danger" id="pdel">Delete</button>
