@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"sync"
 )
 
 const (
@@ -57,8 +58,8 @@ func cameraFrames(url string) frameSource {
 	}
 }
 
-// compressedFrames re-encodes the stream, one ffmpeg per viewer. A single thread each way keeps
-// ffmpeg from holding frames back.
+// compressedFrames re-encodes the stream. A single thread each way keeps ffmpeg from holding
+// frames back.
 func compressedFrames(bin, url string, quality int) frameSource {
 	return func(ctx context.Context) (*multipart.Reader, func(), error) {
 		cmd := exec.CommandContext(ctx, bin, "-hide_banner", "-loglevel", "error", "-nostdin",
@@ -78,28 +79,106 @@ func compressedFrames(bin, url string, quality int) frameSource {
 	}
 }
 
-// liveStream relays the frames of source. A viewer whose connection is too slow skips frames
-// instead of falling behind.
-func liveStream(source frameSource) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
+// liveHub reads one source for all viewers, so the picture is compressed only once. The source
+// runs while somebody watches.
+type liveHub struct {
+	source frameSource
 
-		frames, wait, err := source(ctx)
+	mu  sync.Mutex
+	cur *broadcast // nil: nobody watches
+}
+
+// broadcast is one run of the source and those who receive it; liveHub.mu guards viewers.
+type broadcast struct {
+	viewers map[chan []byte]bool
+	stop    context.CancelFunc
+}
+
+// join adds a viewer. The channel always holds the newest frame only and is closed when the
+// source ends; leave must be called once the viewer is gone.
+func (h *liveHub) join() (frames <-chan []byte, leave func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cur == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		h.cur = &broadcast{viewers: map[chan []byte]bool{}, stop: cancel}
+		go h.run(ctx, h.cur)
+	}
+	b, ch := h.cur, make(chan []byte, 1)
+	b.viewers[ch] = true
+	return ch, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(b.viewers, ch)
+		if len(b.viewers) == 0 && h.cur == b {
+			b.stop()
+			h.cur = nil
+		}
+	}
+}
+
+func (h *liveHub) run(ctx context.Context, b *broadcast) {
+	defer func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for ch := range b.viewers {
+			close(ch)
+		}
+		b.viewers = nil
+		if h.cur == b {
+			h.cur = nil
+		}
+	}()
+
+	frames, wait, err := h.source(ctx)
+	if err != nil {
+		return
+	}
+	defer wait()
+	defer b.stop() // ends the source before waiting for it
+	for {
+		part, err := frames.NextPart()
 		if err != nil {
-			http.Error(w, "camera stopped", http.StatusServiceUnavailable)
 			return
 		}
-		latest := make(chan []byte, 1)
-		go readFrames(frames, latest)
-		defer func() {
-			cancel() // ends the source, and with it readFrames
-			for range latest {
-			}
-			wait()
-		}()
+		frame, err := io.ReadAll(io.LimitReader(part, maxFrameSize))
+		if err != nil {
+			return
+		}
+		h.send(b, frame)
+	}
+}
 
-		frame, ok := <-latest
+// send hands frame to every viewer, replacing one that a slow viewer has not taken yet.
+func (h *liveHub) send(b *broadcast, frame []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range b.viewers {
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- frame // cannot block: only send fills the channel, under h.mu
+	}
+}
+
+// liveStream relays the frames of source. A viewer whose connection is too slow skips frames
+// instead of falling behind, without holding up the others.
+func liveStream(source frameSource) http.HandlerFunc {
+	hub := &liveHub{source: source}
+	return func(w http.ResponseWriter, r *http.Request) {
+		frames, leave := hub.join()
+		defer leave()
+		next := func() ([]byte, bool) {
+			select {
+			case frame, ok := <-frames:
+				return frame, ok
+			case <-r.Context().Done():
+				return nil, false
+			}
+		}
+
+		frame, ok := next()
 		if !ok {
 			http.Error(w, "camera stopped", http.StatusServiceUnavailable)
 			return
@@ -110,32 +189,11 @@ func liveStream(source frameSource) http.HandlerFunc {
 		if _, err := fmt.Fprintf(w, "--%s\r\n", liveBoundary); err != nil {
 			return
 		}
-		for ; ok; frame, ok = <-latest {
+		for ; ok; frame, ok = next() {
 			if writeFrame(w, frame) != nil || flush() != nil {
 				return
 			}
 		}
-	}
-}
-
-// readFrames keeps only the newest frame in latest and closes it when the stream ends.
-// It must be the only sender.
-func readFrames(frames *multipart.Reader, latest chan []byte) {
-	defer close(latest)
-	for {
-		part, err := frames.NextPart()
-		if err != nil {
-			return
-		}
-		frame, err := io.ReadAll(io.LimitReader(part, maxFrameSize))
-		if err != nil {
-			return
-		}
-		select {
-		case <-latest: // drop the frame nobody took
-		default:
-		}
-		latest <- frame
 	}
 }
 

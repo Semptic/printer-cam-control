@@ -14,7 +14,8 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s. The **Send to Prusa Connect** checkbox (on by default) switches this off.
 
 The live view keeps the camera's resolution and frame rate, but compresses each frame harder: 1080p at 30 fps
-takes about 16 Mbit/s per viewer instead of 50. This costs about half a CPU core per viewer on an x86 server.
+takes about 16 Mbit/s per viewer instead of 50. The frames are compressed once for all viewers, and only while somebody watches; that costs about half a CPU
+core on an x86 server.
 The live view pauses while the page is hidden or its window has no focus, so only the screen you are looking at
 uses bandwidth.
 

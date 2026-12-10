@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -114,6 +115,41 @@ func TestLiveStreamCompresses(t *testing.T) {
 	})
 	if count < 10 {
 		t.Fatalf("got %d frames in 1 s", count)
+	}
+}
+
+func TestLiveStreamCompressesOnceForAllViewers(t *testing.T) {
+	cam := numberedCamera(t)
+	defer cam.Close()
+	var started, running atomic.Int32
+	source := func(ctx context.Context) (*multipart.Reader, func(), error) {
+		started.Add(1)
+		running.Add(1)
+		frames, wait, err := cameraFrames(cam.URL)(ctx)
+		return frames, func() { wait(); running.Add(-1) }, err
+	}
+	hub := &liveHub{source: source}
+
+	first, leaveFirst := hub.join()
+	second, leaveSecond := hub.join()
+	<-first
+	<-second
+	leaveFirst()
+	<-second // the others keep watching
+	if n := started.Load(); n != 1 {
+		t.Fatalf("source started %d times for two viewers", n)
+	}
+	leaveSecond()
+	for end := time.Now().Add(5 * time.Second); running.Load() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the source still runs although nobody watches")
+		}
+	}
+
+	third, leaveThird := hub.join()
+	defer leaveThird()
+	if _, ok := <-third; !ok || started.Load() != 2 {
+		t.Fatalf("the next viewer got no new source: started=%d", started.Load())
 	}
 }
 
