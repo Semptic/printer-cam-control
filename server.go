@@ -13,9 +13,9 @@ import (
 //go:embed web
 var webFS embed.FS
 
-// NewHandler serves the page, the JSON API and ustreamer's picture: the live view with at most
-// liveFPS frames per second, and single snapshots.
-func NewHandler(s *Service, streamURL *url.URL, liveFPS int) http.Handler {
+// NewHandler serves the page, the JSON API and ustreamer's picture: the live view, compressed to
+// liveQuality (0: unchanged), and single snapshots.
+func NewHandler(s *Service, streamURL *url.URL, liveQuality int) http.Handler {
 	mux := http.NewServeMux()
 
 	index, _ := webFS.ReadFile("web/index.html")
@@ -99,7 +99,7 @@ func NewHandler(s *Service, streamURL *url.URL, liveFPS int) http.Handler {
 	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
 		http.Error(w, "camera stopped", http.StatusServiceUnavailable)
 	}
-	mux.Handle("GET /stream", liveStream(streamURL.JoinPath("stream").String(), liveFPS))
+	mux.Handle("GET /stream", liveStream(newFrameSource(streamURL.JoinPath("stream").String(), liveQuality)))
 	mux.Handle("GET /snapshot", proxy)
 	return mux
 }

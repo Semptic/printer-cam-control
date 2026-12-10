@@ -38,15 +38,16 @@ func envDuration(key string, def time.Duration) time.Duration {
 	return 0
 }
 
-func envPositive(key string, def int) int {
+// envQuality reads an ffmpeg JPEG quality (2 to 31), or 0 for no compression.
+func envQuality(key string, def int) int {
 	v := os.Getenv(key)
 	if v == "" {
 		return def
 	}
-	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+	if n, err := strconv.Atoi(v); err == nil && (n == 0 || n >= 2 && n <= 31) {
 		return n
 	}
-	log.Fatalf("%s: invalid number %q", key, v)
+	log.Fatalf("%s: invalid quality %q (0 or 2 to 31)", key, v)
 	return 0
 }
 
@@ -100,7 +101,7 @@ func main() {
 		go cfg.Uploader.Run(ctx, envDuration("UPLOAD_INTERVAL", 10*time.Second), svc.ShouldUpload)
 	}
 
-	srv := &http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: NewHandler(svc, streamURL, envPositive("LIVE_FPS", 10)), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: NewHandler(svc, streamURL, envQuality("LIVE_QUALITY", 10)), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 5*time.Second)

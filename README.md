@@ -13,6 +13,8 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
   speed, flow and fans,
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s. The **Send to Prusa Connect** checkbox (on by default) switches this off.
 
+The live view keeps the camera's resolution and frame rate, but compresses each frame harder: 1080p at 30 fps
+takes about 16 Mbit/s per viewer instead of 50. This costs about half a CPU core per viewer on an x86 server.
 The live view pauses while the page is hidden or its window has no focus, so only the screen you are looking at
 uses bandwidth.
 
@@ -108,7 +110,7 @@ services:
 |---|---|---|
 | `LISTEN_ADDR` | `:8080` | listen address |
 | `STREAM_URL` | `http://ustreamer:1984` | ustreamer base URL (`/stream`, `/snapshot`) |
-| `LIVE_FPS` | `10` | most frames per second the live view sends to each viewer |
+| `LIVE_QUALITY` | `10` | JPEG quality of the live view, ffmpeg scale `2` (best) to `31` (smallest); `0` sends the camera's frames unchanged |
 | `CAMERA_CONTAINERS` | `ustreamer` | comma-separated containers to start/stop; the first is the capture process |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
 | `STATE_FILE` | `/data/state.json` | stores the page's checkboxes and a manual override |

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -31,11 +33,15 @@ func numberedCamera(t *testing.T) *httptest.Server {
 	}))
 }
 
-func TestLiveStreamLimitsFrameRate(t *testing.T) {
-	cam := numberedCamera(t)
-	defer cam.Close()
-	const fps = 10
-	srv := httptest.NewServer(liveStream(cam.URL, fps))
+// watch reads the live view of source for one second.
+func watch(t *testing.T, source frameSource, frame func([]byte)) {
+	t.Helper()
+	done := make(chan struct{})
+	h := liveStream(source)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		h(w, r)
+	}))
 	defer srv.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -54,16 +60,30 @@ func TestLiveStreamLimitsFrameRate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := multipart.NewReader(resp.Body, params["boundary"])
-	count, last := 0, -1
 	for {
 		part, err := r.NextPart()
 		if err != nil {
 			break
 		}
-		frame, err := io.ReadAll(part)
+		b, err := io.ReadAll(part)
 		if err != nil {
 			break
 		}
+		frame(b)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream did not end after the viewer left")
+	}
+}
+
+func TestLiveStreamPassesEveryFrame(t *testing.T) {
+	cam := numberedCamera(t)
+	defer cam.Close()
+	count, last := 0, -1
+	watch(t, newFrameSource(cam.URL, 0), func(frame []byte) {
 		var n int
 		if _, err := fmt.Sscanf(string(frame), "frame %d", &n); err != nil || !bytes.HasSuffix(frame, []byte("\r\n\x00\xff")) {
 			t.Fatalf("damaged frame %q", frame)
@@ -72,21 +92,39 @@ func TestLiveStreamLimitsFrameRate(t *testing.T) {
 			t.Fatalf("frame %d after %d", n, last)
 		}
 		count, last = count+1, n
+	})
+	if count < 60 { // twice the camera's real rate
+		t.Fatalf("got %d frames in 1 s", count)
 	}
-	if count < fps/2 || count > fps+1 {
-		t.Fatalf("got %d frames in 1 s, want about %d", count, fps)
+}
+
+func TestLiveStreamCompresses(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not available")
 	}
-	if last < 5*fps {
-		t.Fatalf("last frame is %d: old frames were queued instead of skipped", last)
+	cam := mjpegServer(t) // 20 fps
+	defer cam.Close()
+	count := 0
+	watch(t, newFrameSource(cam.URL, 10), func(frame []byte) {
+		img, err := jpeg.Decode(bytes.NewReader(frame))
+		if err != nil || img.Bounds().Dx() != 320 || img.Bounds().Dy() != 180 {
+			t.Fatalf("bad frame: %v", err)
+		}
+		count++
+	})
+	if count < 10 {
+		t.Fatalf("got %d frames in 1 s", count)
 	}
 }
 
 func TestLiveStreamReports503ForNonStream(t *testing.T) {
 	cam := httptest.NewServer(http.NotFoundHandler())
 	defer cam.Close()
-	rec := httptest.NewRecorder()
-	liveStream(cam.URL, 10)(rec, httptest.NewRequest("GET", "/stream", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("code=%d", rec.Code)
+	for _, quality := range []int{0, 10} {
+		rec := httptest.NewRecorder()
+		liveStream(newFrameSource(cam.URL, quality))(rec, httptest.NewRequest("GET", "/stream", nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("quality %d: code=%d", quality, rec.Code)
+		}
 	}
 }

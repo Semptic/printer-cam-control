@@ -122,7 +122,7 @@ func TestHTTPRequiresHeaderForWrites(t *testing.T) {
 	eng := &fakeEngine{running: map[string]bool{"ustreamer": false}}
 	s := newTestService(t, eng, "")
 	u, _ := url.Parse("http://127.0.0.1:1")
-	h := NewHandler(s, u, 10)
+	h := NewHandler(s, u, 0)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/camera", strings.NewReader(`{"action":"start"}`)))
@@ -151,7 +151,7 @@ func TestStreamProxyReports503WhenStopped(t *testing.T) {
 	s := newTestService(t, &fakeEngine{running: map[string]bool{}}, "")
 	u, _ := url.Parse("http://127.0.0.1:1") // nothing listens
 	rec := httptest.NewRecorder()
-	NewHandler(s, u, 10).ServeHTTP(rec, httptest.NewRequest("GET", "/stream", nil))
+	NewHandler(s, u, 0).ServeHTTP(rec, httptest.NewRequest("GET", "/stream", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("code=%d", rec.Code)
 	}

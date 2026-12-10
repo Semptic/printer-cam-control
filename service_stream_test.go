@@ -125,7 +125,7 @@ func TestStreamingRoutes(t *testing.T) {
 	r := newStreamRig(t)
 	r.tick()
 	u, _ := url.Parse("http://127.0.0.1:1")
-	h := NewHandler(r.s, u, 10)
+	h := NewHandler(r.s, u, 0)
 	post := func(path, body string, header bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", path, strings.NewReader(body))
 		if header {
