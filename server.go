@@ -78,6 +78,7 @@ func NewHandler(s *Service, streamURL *url.URL) http.Handler {
 	}))
 
 	registerRecordingRoutes(mux, s)
+	registerStreamingRoutes(mux, s)
 
 	proxy := httputil.NewSingleHostReverseProxy(streamURL)
 	proxy.FlushInterval = -1 // stream MJPEG frames immediately

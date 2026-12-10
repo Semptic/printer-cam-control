@@ -1,5 +1,5 @@
 // printer-cam-control serves a printer camera stream with a start/stop page, switches the
-// camera on and off with the printer state (PrusaLink) and uploads snapshots to Prusa Connect.
+// camera on and off with the printer state (PrusaLink) and uploads snapshots to Prusa Connect, records timelapses and streams to YouTube.
 package main
 
 import (
@@ -73,6 +73,8 @@ func main() {
 		cfg.Recorder.Recover()
 		cfg.RecordTail = envDuration("RECORD_TAIL", 2*time.Minute)
 	}
+	cfg.Streamer = newYouTubeStreamer(streamURL)
+	cfg.StreamTail = envDuration("YOUTUBE_TAIL", 2*time.Minute)
 	svc, err := NewService(cfg)
 	if err != nil {
 		log.Fatal(err)
@@ -96,4 +98,26 @@ func main() {
 	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	if cfg.Streamer != nil {
+		cfg.Streamer.Shutdown() // don't leave ffmpeg publishing
+	}
+}
+
+// newYouTubeStreamer returns nil when streaming is not configured or ffmpeg is missing.
+func newYouTubeStreamer(streamURL *url.URL) *Streamer {
+	key := os.Getenv("YOUTUBE_STREAM_KEY")
+	if key == "" {
+		return nil
+	}
+	bin, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		log.Printf("ffmpeg not found: YouTube streaming is off")
+		return nil
+	}
+	bitrate, err := parseBitrate(env("YOUTUBE_BITRATE", "4500k"))
+	if err != nil {
+		log.Fatalf("YOUTUBE_BITRATE: %v", err)
+	}
+	return NewStreamer(ffmpegBroadcaster{bin: bin, streamURL: strings.TrimRight(streamURL.String(), "/") + "/stream",
+		ingestURL: env("YOUTUBE_URL", youtubeIngestURL), key: key, bitrate: bitrate})
 }

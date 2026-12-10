@@ -15,6 +15,8 @@ type Service struct {
 	uploader     *Uploader  // nil: no Prusa Connect upload
 	rec          *Recorder  // nil: recording is not available (no ffmpeg)
 	recTail      time.Duration
+	stream       *Streamer // nil: no YouTube stream key or no ffmpeg
+	streamTail   time.Duration
 	statePath    string
 	grace        time.Duration
 	activeStates map[string]bool
@@ -23,6 +25,7 @@ type Service struct {
 	mu         sync.Mutex
 	auto       Auto
 	autoRec    AutoRecord
+	autoStream AutoRecord // the same rules as auto-record, applied to the live stream
 	jobName    string
 	obs        Observation
 	printerSt  string
@@ -36,13 +39,16 @@ type ServiceConfig struct {
 	Uploader     *Uploader
 	Recorder     *Recorder
 	RecordTail   time.Duration
+	Streamer     *Streamer
+	StreamTail   time.Duration
 	StatePath    string
 	Grace        time.Duration
 	ActiveStates []string
 }
 
 func NewService(c ServiceConfig) (*Service, error) {
-	s := &Service{cam: c.Camera, printer: c.Printer, uploader: c.Uploader, rec: c.Recorder, recTail: c.RecordTail, statePath: c.StatePath,
+	s := &Service{cam: c.Camera, printer: c.Printer, uploader: c.Uploader, rec: c.Recorder, recTail: c.RecordTail,
+		stream: c.Streamer, streamTail: c.StreamTail, statePath: c.StatePath,
 		grace: c.Grace, activeStates: map[string]bool{}, now: time.Now}
 	for _, st := range c.ActiveStates {
 		s.activeStates[st] = true
@@ -57,8 +63,12 @@ func NewService(c ServiceConfig) (*Service, error) {
 		s.auto = Auto{Enabled: true}
 	}
 	s.autoRec.Enabled = p.AutoRecord == nil || *p.AutoRecord
+	s.autoStream.Enabled = p.AutoStream != nil && *p.AutoStream // off unless chosen: a stream is public
 	if s.printer == nil {
 		s.auto.Enabled = false
+	}
+	if s.printer == nil || s.stream == nil {
+		s.autoStream.Enabled = false
 	}
 	if s.printer == nil || s.rec == nil {
 		s.autoRec.Enabled = false
@@ -67,8 +77,8 @@ func NewService(c ServiceConfig) (*Service, error) {
 }
 
 func (s *Service) save() {
-	ar := s.autoRec.Enabled
-	if err := saveState(s.statePath, persisted{Auto: s.auto.Enabled, Override: s.auto.Override, AutoRecord: &ar}); err != nil {
+	ar, as := s.autoRec.Enabled, s.autoStream.Enabled
+	if err := saveState(s.statePath, persisted{Auto: s.auto.Enabled, Override: s.auto.Override, AutoRecord: &ar, AutoStream: &as}); err != nil {
 		log.Printf("save state: %v", err)
 	}
 }
@@ -118,6 +128,7 @@ func (s *Service) Tick(ctx context.Context) {
 		}
 	}
 	s.tickRecording(state)
+	s.tickStreaming(state)
 }
 
 // tickRecording applies the auto-record decision; the caller holds s.mu.
@@ -188,6 +199,9 @@ func (s *Service) SetCamera(ctx context.Context, on bool) error {
 	defer s.mu.Unlock()
 	s.auto.Override = map[bool]string{true: "start", false: "stop"}[on]
 	s.obs.Running = on
+	if !on {
+		s.stopStreaming()
+	}
 	s.save()
 	return nil
 }
@@ -232,7 +246,8 @@ type Status struct {
 		Auto          bool       `json:"auto"`
 		AutoAvailable bool       `json:"autoAvailable"`
 	} `json:"recording"`
-	Upload struct {
+	YouTube YouTubeStatus `json:"youtube"`
+	Upload  struct {
 		Enabled bool       `json:"enabled"`
 		LastOK  *time.Time `json:"lastOk,omitempty"`
 		Error   string     `json:"error,omitempty"`
@@ -267,6 +282,7 @@ func (s *Service) Status() Status {
 			st.Recording.Started = &t
 		}
 	}
+	st.YouTube = s.youtubeStatus()
 	if s.uploader != nil {
 		st.Upload.Enabled = true
 		if l := s.uploader.Last(); !l.At.IsZero() {

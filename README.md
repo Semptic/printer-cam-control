@@ -8,6 +8,7 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
   period (default 10 min) after it ends, which frees the camera and turns its LED off,
 - **timelapse recordings** with a player and a history page; **Auto-record** starts one with each print
   and ends it a couple of minutes after the print finishes,
+- **YouTube live stream** with a **Go live** button; **Auto-stream prints** goes live with each print,
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s.
 
 A manual Start/Stop overrides auto mode until the printer next changes between active and idle.
@@ -31,6 +32,24 @@ Frames are piped straight to ffmpeg, so nothing piles up on disk, and a crash le
 
 Recordings live in `RECORD_DIR` (`/data/recordings`), so keep `/data` on a volume with room. The image
 contains ffmpeg; without it recording is switched off.
+
+## YouTube live stream
+
+Set `YOUTUBE_STREAM_KEY` to the stream key from YouTube Studio (**Create → Go live → Stream**); your channel must
+have live streaming enabled. Title, description and visibility are set in Studio too. Check that **Enable
+Auto-start** is on there, otherwise YouTube shows the stream only as a preview, and consider **Unlisted** or
+**Private**: the camera shows whatever is in front of it.
+
+- **Go live** on the Live tab starts and ends the stream by hand (the camera must run).
+- **Auto-stream prints** (needs PrusaLink, off by default) goes live when a print starts and ends the stream
+  `YOUTUBE_TAIL` (2 min) after the print ends, or at once if the printer goes offline. Ending a stream by hand
+  during a print keeps it ended until the printer changes state.
+- Stopping the camera ends the stream. A dropped or stalled connection is retried until you end it.
+- A stream started by hand does not survive a restart of the service.
+
+ffmpeg encodes the camera to H.264 in software (30 fps, `YOUTUBE_BITRATE`, silent audio). That is fine on an x86
+machine but too much for a small board at 1080p. The key is never shown or logged by the service, but it is part of
+the ffmpeg command line, so anyone who can list processes on the host can read it.
 
 ## Install on a phone
 
@@ -69,6 +88,7 @@ services:
       PRUSALINK_API_KEY: <key>
       CONNECT_TOKEN: <Prusa Connect camera token>
       CONNECT_FINGERPRINT: <any stable random string>
+      YOUTUBE_STREAM_KEY: <stream key>   # optional
 ```
 
 ## Configuration (environment)
@@ -87,6 +107,10 @@ services:
 | `RECORD_DIR` | `/data/recordings` | where recordings are stored |
 | `RECORD_INTERVAL` | `10s` | time between timelapse frames (smaller = slower playback, bigger files) |
 | `RECORD_TAIL` | `2m` | how long auto-record continues after a print ends |
+| `YOUTUBE_STREAM_KEY` | unset | enable the YouTube live stream (secret) |
+| `YOUTUBE_URL` | `rtmps://a.rtmps.youtube.com:443/live2` | RTMP(S) ingest address, without the key |
+| `YOUTUBE_BITRATE` | `4500k` | video bitrate (`4500k`, `6M`); higher is sharper |
+| `YOUTUBE_TAIL` | `2m` | how long auto-stream continues after a print ends |
 | `CONNECT_TOKEN`, `CONNECT_FINGERPRINT` | unset | enable the Prusa Connect upload |
 | `UPLOAD_INTERVAL` | `10s` | snapshot upload interval |
 
@@ -111,6 +135,9 @@ Publishing the release triggers the workflow, which runs the tests, pushes a mul
 and `SHA256SUMS` to the release.
 
 ## Develop
+
+`shell.nix` provides Go; with [direnv](https://direnv.net), run `direnv allow` once. The ffmpeg tests need
+`ffmpeg` and `ffprobe` on the `PATH` and are skipped without them.
 
 ```bash
 go vet ./... && go test -race ./...

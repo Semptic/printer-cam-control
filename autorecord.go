@@ -3,7 +3,7 @@ package main
 import "time"
 
 // AutoRecord decides when to start and stop a recording so that it follows the printer, like
-// Auto does for the camera. It is pure (no I/O) so it can be tested without a printer.
+// Auto does for the camera. Auto-stream uses it too, with "recording" meaning "streaming". It is pure (no I/O) so it can be tested without a printer.
 type AutoRecord struct {
 	Enabled    bool // follow the printer
 	Suppressed bool // the user stopped an auto recording during this print: no restart until the printer changes state

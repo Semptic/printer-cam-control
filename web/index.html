@@ -24,8 +24,9 @@
   .view .off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #888; font-size: 20px; }
   .view.stopped img { display: none; }
   .view.stopped .off { display: flex; }
-  .rec-dot { position: absolute; top: 10px; left: 10px; background: #d32f2f; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 13px; display: none; }
-  .view.recording .rec-dot { display: block; }
+  .badges { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
+  .rec-dot, .live-dot { background: #d32f2f; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 13px; display: none; }
+  .view.recording .rec-dot, .view.onair .live-dot { display: block; }
   .bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 12px; }
   button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
@@ -56,7 +57,7 @@
     <div class="view stopped" id="view">
       <img id="img" alt="Live camera">
       <div class="off">Camera stopped</div>
-      <div class="rec-dot" id="recdot">● REC</div>
+      <div class="badges"><div class="rec-dot">● REC</div><div class="live-dot">● LIVE</div></div>
     </div>
     <div class="bar">
       <button id="toggle" class="primary" disabled>…</button>
@@ -64,6 +65,9 @@
       <span class="rec hidden">|</span>
       <button id="rec" class="rec hidden" disabled>● Record</button>
       <label class="rec hidden"><input type="checkbox" id="autorec"> Auto-record prints</label>
+      <span class="yt hidden">|</span>
+      <button id="golive" class="yt hidden" disabled>Go live on YouTube</button>
+      <label class="yt hidden"><input type="checkbox" id="autostream"> Auto-stream prints</label>
     </div>
     <div class="info" id="info"></div>
     <div class="info err" id="err"></div>
@@ -105,6 +109,7 @@ function render(s) {
   const running = s.camera === 'running';
   $('view').classList.toggle('stopped', !running);
   $('view').classList.toggle('recording', s.recording.active);
+  $('view').classList.toggle('onair', s.youtube.state === 'live');
   if (running && !shown && tab === 'live') { $('img').src = '/stream?t=' + Date.now(); shown = true; }
   if ((!running || tab !== 'live') && shown) { $('img').removeAttribute('src'); shown = false; }
   const t = $('toggle');
@@ -117,14 +122,22 @@ function render(s) {
   $('rec').disabled = !s.recording.active && !running;
   $('autorec').checked = s.recording.auto;
   $('autorec').disabled = !s.recording.autoAvailable;
+  const yt = s.youtube;
+  document.querySelectorAll('.yt').forEach(e => e.classList.toggle('hidden', !yt.available));
+  $('golive').textContent = yt.active ? '■ End stream' : 'Go live on YouTube';
+  $('golive').disabled = !yt.active && !running;
+  $('autostream').checked = yt.auto;
+  $('autostream').disabled = !yt.autoAvailable;
   const info = [];
   if (s.printer.configured) info.push('Printer: ' + (s.printer.state || 'unknown').toLowerCase());
   if (s.override) info.push('Manual ' + s.override + ' until the printer changes state');
   if (s.stopsInSeconds != null) info.push('Auto stops in ' + mins(s.stopsInSeconds));
   if (s.recording.active) info.push('Recording "' + s.recording.name + '": ' + s.recording.frames + ' frames');
+  if (yt.active) info.push(yt.state === 'live' ? 'YouTube: sending since ' + new Date(yt.since).toLocaleTimeString()
+    : yt.state === 'retrying' ? 'YouTube: reconnecting…' : 'YouTube: connecting…');
   if (s.upload.enabled) info.push(s.upload.lastOk ? 'Prusa Connect: last snapshot ' + new Date(s.upload.lastOk).toLocaleTimeString() : 'Prusa Connect: no snapshot yet');
   $('info').textContent = info.join(' · ');
-  $('err').textContent = [s.cameraError, s.printer.error, s.upload.error].filter(Boolean).join(' · ');
+  $('err').textContent = [s.cameraError, s.printer.error, s.upload.error, yt.error && 'YouTube: ' + yt.error].filter(Boolean).join(' · ');
 }
 async function refresh() { try { render(await api('/api/status')); } catch (e) { $('err').textContent = e.message; } }
 
@@ -141,6 +154,15 @@ $('rec').onclick = async () => {
   $('rec').disabled = true;
   try { render(await api('/api/record', {action: st.recording.active ? 'stop' : 'start'})); }
   catch (e) { $('err').textContent = e.message; refresh(); }
+};
+$('golive').onclick = async () => {
+  $('golive').disabled = true;
+  try { render(await api('/api/youtube', {action: st.youtube.active ? 'stop' : 'start'})); }
+  catch (e) { $('err').textContent = e.message; refresh(); }
+};
+$('autostream').onchange = async e => {
+  try { render(await api('/api/autoyoutube', {enabled: e.target.checked})); }
+  catch (err) { $('err').textContent = err.message; refresh(); }
 };
 $('autorec').onchange = async e => {
   try { render(await api('/api/autorecord', {enabled: e.target.checked})); }
