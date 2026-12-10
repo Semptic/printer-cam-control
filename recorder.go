@@ -58,6 +58,8 @@ type Recorder struct {
 	enc         Encoder
 	interval    time.Duration
 	now         func() time.Time
+	// status reads the printer, to pick the thumbnail; nil: the first frame stays the thumbnail.
+	status func(context.Context) (PrinterStatus, error)
 
 	mu   sync.Mutex
 	cur  *activeRec
@@ -81,6 +83,15 @@ func (r *Recorder) writeMeta(m Meta) {
 	} else {
 		log.Printf("write meta: %v", err)
 	}
+}
+
+// writeThumb replaces the thumbnail atomically, so it can be served while the recording runs.
+func (r *Recorder) writeThumb(id string, frame []byte) error {
+	tmp := r.path(id, ".thumb.tmp")
+	if err := os.WriteFile(tmp, frame, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, r.path(id, "thumb.jpg"))
 }
 
 // Active returns the running recording, if any.
@@ -138,6 +149,7 @@ func (r *Recorder) Stop() (<-chan struct{}, error) {
 func (r *Recorder) run(ctx context.Context, rec *activeRec) {
 	defer close(rec.done)
 	fails, wroteThumb := 0, false
+	var picker thumbPicker
 	grab := func() bool {
 		frame, err := fetchSnapshot(ctx, r.client, r.snapshotURL)
 		if err != nil {
@@ -152,8 +164,21 @@ func (r *Recorder) run(ctx context.Context, rec *activeRec) {
 			log.Printf("recording %s: encoder: %v", rec.meta.ID, err)
 			return false
 		}
-		if !wroteThumb {
-			wroteThumb = os.WriteFile(r.path(rec.meta.ID, "thumb.jpg"), frame, 0o640) == nil
+		// Read the printer after the frame: a low Z then also holds for the earlier picture.
+		best := false
+		if r.status != nil {
+			st, err := r.status(ctx)
+			if err != nil {
+				st = PrinterStatus{}
+			}
+			best = picker.accept(st)
+		}
+		if best || !wroteThumb {
+			if err := r.writeThumb(rec.meta.ID, frame); err != nil {
+				log.Printf("recording %s: thumbnail: %v", rec.meta.ID, err)
+			} else {
+				wroteThumb = true
+			}
 		}
 		rec.frames.Add(1)
 		return true

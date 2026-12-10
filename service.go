@@ -51,6 +51,9 @@ func NewService(c ServiceConfig) (*Service, error) {
 	s := &Service{cam: c.Camera, printer: c.Printer, uploader: c.Uploader, rec: c.Recorder, recTail: c.RecordTail,
 		stream: c.Streamer, streamTail: c.StreamTail, statePath: c.StatePath,
 		grace: c.Grace, activeStates: map[string]bool{}, now: time.Now}
+	if s.rec != nil && s.printer != nil {
+		s.rec.status = s.printer.Status
+	}
 	for _, st := range c.ActiveStates {
 		s.activeStates[st] = true
 	}

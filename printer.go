@@ -26,34 +26,49 @@ func NewPrusaLink(base, key string) *PrusaLink {
 // errors instead and leave the camera alone.
 const StateOffline = "OFFLINE"
 
+// PrinterStatus is the part of the PrusaLink status the service uses.
+type PrinterStatus struct {
+	State string   // upper case, e.g. IDLE, PRINTING or OFFLINE
+	Z     *float64 // height of the Z axis in mm; nil if the printer does not report it
+}
+
 // State returns the printer state in upper case, e.g. IDLE, PRINTING or OFFLINE.
 func (p *PrusaLink) State(ctx context.Context) (string, error) {
+	st, err := p.Status(ctx)
+	return st.State, err
+}
+
+// Status reads GET /api/v1/status.
+func (p *PrusaLink) Status(ctx context.Context) (PrinterStatus, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base+"/api/v1/status", nil)
 	if err != nil {
-		return "", err
+		return PrinterStatus{}, err
 	}
 	req.Header.Set("X-Api-Key", p.key)
 	resp, err := p.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", err // we are shutting down, not the printer
+			return PrinterStatus{}, err // we are shutting down, not the printer
 		}
-		return StateOffline, nil
+		return PrinterStatus{State: StateOffline}, nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("prusalink status: %s", resp.Status)
+		return PrinterStatus{}, fmt.Errorf("prusalink status: %s", resp.Status)
 	}
 	var out struct {
-		Printer struct{ State string } `json:"printer"`
+		Printer struct {
+			State string   `json:"state"`
+			AxisZ *float64 `json:"axis_z"`
+		} `json:"printer"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", err
+		return PrinterStatus{}, err
 	}
 	if out.Printer.State == "" {
-		return "", fmt.Errorf("prusalink status has no printer.state")
+		return PrinterStatus{}, fmt.Errorf("prusalink status has no printer.state")
 	}
-	return strings.ToUpper(out.Printer.State), nil
+	return PrinterStatus{State: strings.ToUpper(out.Printer.State), Z: out.Printer.AxisZ}, nil
 }
 
 // JobName returns the file name of the current print job, or "" if it cannot be read

@@ -191,7 +191,7 @@ async function loadHistory() {
       const sub = m.state === 'recording' ? 'recording… ' + m.frames + ' frames'
         : m.state === 'processing' ? 'processing…'
         : m.state === 'failed' ? 'failed' : dur(m.seconds) + ' · ' + size(m.bytes);
-      const img = m.frames > 0 || playable ? '<img loading="lazy" src="/recordings/' + m.id + '/thumb.jpg" alt="">' : '<div class="noimg"></div>';
+      const img = m.frames > 0 || playable ? '<img loading="lazy" src="/recordings/' + m.id + '/thumb.jpg?v=' + m.frames + '" alt="">' : '<div class="noimg"></div>';
       return '<div class="card' + (m.id === selected ? ' sel' : '') + '" data-id="' + m.id + '" data-ok="' + playable + '">' + img +
         '<div class="meta"><b>' + esc(m.name) + '</b>' + when + '<br>' + sub + (m.trigger === 'auto' ? ' · auto' : '') + '</div></div>';
     }).join('');
