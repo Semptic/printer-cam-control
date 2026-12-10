@@ -25,7 +25,9 @@ type FrameSink interface {
 }
 
 // ffmpegEncoder pipes frames into ffmpeg as they arrive, so no frames pile up on disk.
-// While recording the file is a fragmented MP4 (playable even if the process dies); Close
+// While recording the file is a fragmented MP4 (playable while it grows, and even if the process
+// dies); every frame is its own fragment and encoding is single-threaded, so the file trails the
+// camera by only a dozen frames. Close
 // remuxes it into a normal MP4 with the index up front (instant seeking, known duration).
 type ffmpegEncoder struct {
 	bin string
@@ -38,9 +40,11 @@ func partPath(finalPath string) string {
 
 func (e ffmpegEncoder) Open(finalPath string) (FrameSink, error) {
 	cmd := exec.Command(e.bin, "-hide_banner", "-loglevel", "error",
+		"-probesize", "32", "-analyzeduration", "0", "-threads", "1",
 		"-f", "image2pipe", "-framerate", fmt.Sprint(e.fps), "-c:v", "mjpeg", "-i", "-",
+		"-threads", "1", "-flush_packets", "1",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-g", fmt.Sprint(e.fps),
-		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-y", partPath(finalPath))
+		"-movflags", "frag_every_frame+empty_moov+default_base_moof", "-y", partPath(finalPath))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

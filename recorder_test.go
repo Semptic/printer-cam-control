@@ -246,7 +246,18 @@ func TestFFmpegTimelapse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "frames", func() bool { a, _ := r.Active(); return a.Frames >= 10 })
+	waitFor(t, "frames", func() bool { a, _ := r.Active(); return a.Frames >= 25 })
+	// The running recording can already be watched.
+	still := filepath.Join(t.TempDir(), "still.jpg")
+	waitFor(t, "a playable running video", func() bool {
+		p, ok := r.File(m.ID, "video.mp4")
+		if !ok {
+			return false
+		}
+		_ = exec.Command(bin, "-v", "quiet", "-i", p, "-frames:v", "1", "-y", still).Run()
+		_, err := os.Stat(still)
+		return err == nil
+	})
 	done, _ := r.Stop()
 	select {
 	case <-done:

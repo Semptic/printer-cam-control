@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 )
 
@@ -84,6 +85,9 @@ func registerRecordingRoutes(mux *http.ServeMux, s *Service) {
 				return
 			}
 			w.Header().Set("Content-Type", ctype)
+			if filepath.Base(p) != file {
+				w.Header().Set("Cache-Control", "no-store") // still being written
+			}
 			if r.URL.Query().Get("download") == "1" {
 				name := id + ".mp4"
 				if m, err := rec.read(id); err == nil && m.Name != "" {

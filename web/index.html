@@ -56,6 +56,7 @@
   .card .meta { padding: 8px 10px; font-size: 13px; color: #aaa; }
   .card .meta b { display: block; color: #e8e8e8; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #player { margin-bottom: 16px; }
+  .now { color: #ff8a80; }
   .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
   .actions strong { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
@@ -114,7 +115,10 @@
 
   <section id="hist" class="hidden">
     <div id="player" class="hidden">
-      <div class="view"><video id="video" controls playsinline></video></div>
+      <div class="view" id="pview">
+        <video id="video" controls playsinline></video>
+        <div class="badges"><div class="rec-dot" id="pbadge"></div></div>
+      </div>
       <div class="actions">
         <strong id="ptitle"></strong>
         <a class="btn" id="pdl">Download</a>
@@ -251,14 +255,26 @@ window.addEventListener('pageshow', e => { if (e.persisted) { dropStream(); refr
 
 // History
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+// The running recording's video trails the camera by about a dozen frames.
+const minLiveFrames = 20;
+const nowLabel = m => m.trigger === 'auto' ? 'Current print' : 'Recording now';
+// Describes the recording in the player, and says when it is the one still running.
+function describe(m) {
+  const live = m.state === 'recording';
+  $('pview').classList.toggle('recording', live);
+  $('pbadge').textContent = '● ' + nowLabel(m);
+  $('ptitle').textContent = m.name + ' · ' + new Date(m.started).toLocaleString() + (live ? ' · so far, select it again for newer pictures' : '');
+  $('pdel').classList.toggle('hidden', live);
+}
 async function loadHistory() {
   try {
     const h = await api('/api/recordings');
     $('hinfo').textContent = h.items.length + ' recordings · ' + size(h.usedBytes) + ' used' + (h.freeBytes >= 0 ? ' · ' + size(h.freeBytes) + ' free' : '');
     $('grid').innerHTML = h.items.map(m => {
-      const playable = m.state === 'done' || m.state === 'interrupted';
+      const live = m.state === 'recording';
+      const playable = m.state === 'done' || m.state === 'interrupted' || (live && m.frames >= minLiveFrames);
       const when = new Date(m.started).toLocaleString();
-      const sub = m.state === 'recording' ? 'recording… ' + m.frames + ' frames'
+      const sub = live ? '<span class="now">● ' + nowLabel(m) + '</span><br>' + (playable ? dur(m.seconds) + ' so far' : 'video in a few minutes')
         : m.state === 'processing' ? 'processing…'
         : m.state === 'failed' ? 'failed' : dur(m.seconds) + ' · ' + size(m.bytes);
       const img = m.frames > 0 || playable ? '<img loading="lazy" src="/recordings/' + m.id + '/thumb.jpg?v=' + m.frames + '" alt="">' : '<div class="noimg"></div>';
@@ -266,15 +282,17 @@ async function loadHistory() {
         '<div class="meta"><b>' + esc(m.name) + '</b>' + when + '<br>' + sub + (m.trigger === 'auto' ? ' · auto' : '') + '</div></div>';
     }).join('');
     document.querySelectorAll('.card').forEach(c => c.onclick = () => { if (c.dataset.ok === 'true') play(c.dataset.id, h.items.find(m => m.id === c.dataset.id)); });
+    const open = h.items.find(m => m.id === selected);
+    if (open) describe(open);
     $('herr').textContent = '';
   } catch (e) { $('herr').textContent = e.message; }
 }
 function play(id, m) {
   selected = id;
   $('player').classList.remove('hidden');
-  $('video').src = '/recordings/' + id + '/video.mp4';
+  $('video').src = '/recordings/' + id + '/video.mp4?v=' + m.frames;
   $('video').play().catch(() => {});
-  $('ptitle').textContent = m.name + ' · ' + new Date(m.started).toLocaleString();
+  describe(m);
   $('pdl').href = '/recordings/' + id + '/video.mp4?download=1';
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', c.dataset.id === id));
   $('player').scrollIntoView({behavior: 'smooth'});

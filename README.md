@@ -30,6 +30,8 @@ Frames are piped straight to ffmpeg, so nothing piles up on disk, and a crash le
   recording by hand keeps it from restarting until the printer changes state.
 - The **History** tab lists recordings with thumbnail, length and size, plays them (seeking works), and
   offers Download and Delete. Recordings are kept until you delete them; the page shows the used and free space.
+  The running one is marked **Current print** (or **Recording now** for a manual one) and plays what it has so
+  far, from about 20 frames on.
 - The thumbnail is the last frame of the print before the bed moves away (PrusaLink's Z height tells); without
   PrusaLink it is the first frame.
 - A recording is named after the print job when PrusaLink reports one (`GET /api/v1/job`), otherwise by date.

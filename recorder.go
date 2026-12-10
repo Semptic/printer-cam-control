@@ -281,15 +281,24 @@ func (r *Recorder) Delete(id string) error {
 }
 
 // File returns the path of a recording's file ("video.mp4" or "thumb.jpg") if it exists.
+// Until the video is finalized, "video.mp4" is the part file ffmpeg is still writing.
 func (r *Recorder) File(id, name string) (string, bool) {
 	if !idPattern.MatchString(id) || (name != "video.mp4" && name != "thumb.jpg") {
 		return "", false
 	}
 	p := r.path(id, name)
-	if st, err := os.Stat(p); err != nil || st.IsDir() {
-		return "", false
+	if isFile(p) {
+		return p, true
 	}
-	return p, true
+	if part := partPath(p); name == "video.mp4" && isFile(part) {
+		return part, true
+	}
+	return "", false
+}
+
+func isFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 // Recover finishes recordings that a restart or crash interrupted.
