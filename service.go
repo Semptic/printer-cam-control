@@ -19,6 +19,7 @@ type Service struct {
 	streamTail   time.Duration
 	statePath    string
 	grace        time.Duration
+	offlineAfter time.Duration // how long OFFLINE must last before it is acted on
 	activeStates map[string]bool
 	now          func() time.Time
 
@@ -30,6 +31,8 @@ type Service struct {
 	autoStream AutoRecord // the same rules as auto-record, applied to the live stream
 	connectUp  bool       // send snapshots to Prusa Connect
 	jobName    string
+	jobID      int       // PrusaLink's ID of the current job, 0 without one
+	offline    time.Time // since when the printer has not answered; zero while it does
 	obs        Observation
 	printerSt  string
 	printerErr string
@@ -46,13 +49,14 @@ type ServiceConfig struct {
 	StreamTail   time.Duration
 	StatePath    string
 	Grace        time.Duration
+	OfflineAfter time.Duration
 	ActiveStates []string
 }
 
 func NewService(c ServiceConfig) (*Service, error) {
 	s := &Service{cam: c.Camera, printer: c.Printer, uploader: c.Uploader, rec: c.Recorder, recTail: c.RecordTail,
 		stream: c.Streamer, streamTail: c.StreamTail, statePath: c.StatePath,
-		grace: c.Grace, activeStates: map[string]bool{}, now: time.Now}
+		grace: c.Grace, offlineAfter: c.OfflineAfter, activeStates: map[string]bool{}, now: time.Now}
 	if s.rec != nil && s.printer != nil {
 		s.rec.status = s.printer.Status
 	}
@@ -98,23 +102,28 @@ func (s *Service) save() {
 // Tick reads the printer and camera once and applies the auto decision.
 func (s *Service) Tick(ctx context.Context) {
 	running, camErr := s.cam.Running(ctx)
-	var state string
+	var st PrinterStatus
 	var perr error
 	if s.printer != nil {
-		state, perr = s.printer.State(ctx)
+		st, perr = s.printer.Status(ctx)
 	}
+	state := st.State
 
-	job := ""
+	job, fetched := "", false
 	if s.rec != nil && s.printer != nil && perr == nil && s.activeStates[state] {
 		if _, recording := s.rec.Active(); !recording {
-			job = s.printer.JobName(ctx) // label for an auto recording that may start below
+			job, fetched = s.printer.JobName(ctx), true // for an auto recording that may start below
 		}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if job != "" {
+	if fetched {
 		s.jobName = job
+	}
+	s.jobID = 0
+	if st.Job != nil {
+		s.jobID = st.Job.ID
 	}
 	s.camErr = ""
 	if camErr != nil {
@@ -126,6 +135,16 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	s.obs = Observation{Known: s.printer != nil && perr == nil && camErr == nil,
 		Active: s.activeStates[state], Offline: state == StateOffline, Running: running, Now: s.now()}
+	// One failed request already reads as OFFLINE: until it lasts, change nothing.
+	switch {
+	case !s.obs.Offline:
+		s.offline = time.Time{}
+	case s.offline.IsZero():
+		s.offline = s.obs.Now
+	}
+	if s.obs.Offline && s.obs.Now.Sub(s.offline) < s.offlineAfter {
+		s.obs.Known = false
+	}
 	before := s.auto.Override
 	action := s.auto.Decide(s.obs, s.grace)
 	if s.auto.Override != before {
@@ -154,7 +173,7 @@ func (s *Service) tickRecording(printerState string) {
 	switch s.autoRec.Decide(ro, s.recTail) {
 	case "start":
 		log.Printf("auto: start recording (printer %s)", printerState)
-		if _, err := s.rec.Start(s.jobName, "auto"); err != nil {
+		if _, err := s.rec.StartJob(s.jobName, s.jobID); err != nil {
 			log.Printf("auto record: %v", err)
 		}
 	case "stop":

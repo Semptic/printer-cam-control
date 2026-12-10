@@ -14,8 +14,8 @@ A small service for a USB camera on a Prusa printer. It sits in front of a
 - **Prusa Connect snapshots**: while the camera runs, a snapshot is uploaded every 10 s. The **Send to Prusa Connect** checkbox (on by default) switches this off.
 
 A manual Start/Stop overrides auto mode until the printer next changes between active and idle.
-If the printer does not answer at all (powered off, no network), it counts as `OFFLINE` and the
-camera stops at once (the grace period only applies after a finished print). If it answers with an HTTP error (wrong API key, server error), auto
+If the printer does not answer at all (powered off, no network) for `OFFLINE_AFTER` (2 min), it counts as `OFFLINE` and the
+camera stops without a grace period (that only applies after a finished print). Shorter outages change nothing. If it answers with an HTTP error (wrong API key, server error), auto
 mode shows the error and leaves the camera as it is.
 
 ## Recordings
@@ -26,8 +26,10 @@ Frames are piped straight to ffmpeg, so nothing piles up on disk, and a crash le
 
 - **Record** on the Live tab starts and stops one by hand (the camera must run).
 - **Auto-record prints** (needs PrusaLink) starts a recording when a print starts and ends it
-  `RECORD_TAIL` (2 min) after the print ends, or at once if the printer goes offline. Stopping an auto
+  `RECORD_TAIL` (2 min) after the print ends, or as soon as the printer counts as offline. Stopping an auto
   recording by hand keeps it from restarting until the printer changes state.
+- One print gives one recording: if a restart or an outage cut it off, auto-record continues the same video
+  (matched by the PrusaLink job ID, within 24 h).
 - The **History** tab lists recordings with thumbnail, length and size, plays them (seeking works), and
   offers Download and Delete. Recordings are kept until you delete them; the page shows the used and free space.
   The running one is marked **Current print** (or **Recording now** for a manual one) and plays what it has so
@@ -48,7 +50,7 @@ Auto-start** is on there, otherwise YouTube shows the stream only as a preview, 
 
 - **Go live** on the Live tab starts and ends the stream by hand (the camera must run).
 - **Auto-stream prints** (needs PrusaLink, off by default) goes live when a print starts and ends the stream
-  `YOUTUBE_TAIL` (2 min) after the print ends, or at once if the printer goes offline. Ending a stream by hand
+  `YOUTUBE_TAIL` (2 min) after the print ends, or as soon as the printer counts as offline. Ending a stream by hand
   during a print keeps it ended until the printer changes state.
 - Stopping the camera ends the stream. A dropped or stalled connection is retried until you end it.
 - A stream started by hand does not survive a restart of the service.
@@ -108,6 +110,7 @@ services:
 | `STATE_FILE` | `/data/state.json` | stores the page's checkboxes and a manual override |
 | `PRUSALINK_URL`, `PRUSALINK_API_KEY` | unset | enable auto mode (reads `GET /api/v1/status`, header `X-Api-Key`) |
 | `ACTIVE_STATES` | `PRINTING,PAUSED,BUSY,ATTENTION` | printer states that count as "printing" |
+| `OFFLINE_AFTER` | `2m` | how long the printer must not answer before it counts as offline |
 | `IDLE_GRACE` | `10m` | time after a print ends before auto stops the camera |
 | `POLL_INTERVAL` | `30s` | how often the printer is polled |
 | `RECORD_DIR` | `/data/recordings` | where recordings are stored |

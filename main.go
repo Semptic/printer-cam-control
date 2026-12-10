@@ -48,6 +48,7 @@ func main() {
 		Camera:       NewCamera(NewDockerSocket(env("DOCKER_SOCKET", "/var/run/docker.sock")), containers),
 		StatePath:    env("STATE_FILE", "/data/state.json"),
 		Grace:        envDuration("IDLE_GRACE", 10*time.Minute),
+		OfflineAfter: envDuration("OFFLINE_AFTER", 2*time.Minute),
 		ActiveStates: strings.Split(strings.ToUpper(env("ACTIVE_STATES", "PRINTING,PAUSED,BUSY,ATTENTION")), ","),
 	}
 	if base, key := os.Getenv("PRUSALINK_URL"), os.Getenv("PRUSALINK_API_KEY"); base != "" && key != "" {

@@ -37,7 +37,8 @@ type Meta struct {
 	Ended   *time.Time `json:"ended,omitempty"`
 	Frames  int        `json:"frames"`
 	Trigger string     `json:"trigger"` // auto or manual
-	State   string     `json:"state"`   // recording, processing, done, interrupted or failed
+	JobID   int        `json:"jobId,omitempty"`
+	State   string     `json:"state"` // recording, processing, done, interrupted or failed
 	Bytes   int64      `json:"bytes"`
 	Seconds float64    `json:"seconds"` // playback length
 }
@@ -107,28 +108,40 @@ func (r *Recorder) Active() (Meta, bool) {
 	return m, true
 }
 
-// Start begins a recording; name may be empty.
+// Start begins a new recording; name may be empty.
 func (r *Recorder) Start(name, trigger string) (Meta, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cur != nil {
 		return Meta{}, ErrRecordBusy
 	}
+	return r.create(name, trigger, 0)
+}
+
+// create starts a new recording; the caller holds r.mu and has checked that none runs.
+func (r *Recorder) create(name, trigger string, jobID int) (Meta, error) {
 	t := r.now()
 	id := t.Format("20060102-150405")
 	if err := os.MkdirAll(r.path(id), 0o750); err != nil {
 		return Meta{}, err
 	}
-	sink, err := r.enc.Open(r.path(id, "video.mp4"))
-	if err != nil {
-		return Meta{}, fmt.Errorf("start encoder: %w", err)
-	}
 	if name == "" {
 		name = t.Format("2006-01-02 15:04")
 	}
+	return r.begin(Meta{ID: id, Name: name, Started: t, Trigger: trigger, JobID: jobID})
+}
+
+// begin opens the encoder and starts capturing into m, which may already hold frames.
+// The caller holds r.mu.
+func (r *Recorder) begin(m Meta) (Meta, error) {
+	sink, err := r.enc.Open(r.path(m.ID, "video.mp4"))
+	if err != nil {
+		return Meta{}, fmt.Errorf("start encoder: %w", err)
+	}
+	m.State, m.Ended = "recording", nil
 	ctx, cancel := context.WithCancel(context.Background())
-	rec := &activeRec{meta: Meta{ID: id, Name: name, Started: t, Trigger: trigger, State: "recording"},
-		sink: sink, cancel: cancel, done: make(chan struct{})}
+	rec := &activeRec{meta: m, sink: sink, cancel: cancel, done: make(chan struct{})}
+	rec.frames.Store(int64(m.Frames))
 	r.cur = rec
 	r.writeMeta(rec.meta)
 	go r.run(ctx, rec)
@@ -148,7 +161,7 @@ func (r *Recorder) Stop() (<-chan struct{}, error) {
 
 func (r *Recorder) run(ctx context.Context, rec *activeRec) {
 	defer close(rec.done)
-	fails, wroteThumb := 0, false
+	fails, wroteThumb := 0, isFile(r.path(rec.meta.ID, "thumb.jpg"))
 	var picker thumbPicker
 	grab := func() bool {
 		frame, err := fetchSnapshot(ctx, r.client, r.snapshotURL)
@@ -184,7 +197,9 @@ func (r *Recorder) run(ctx context.Context, rec *activeRec) {
 				wroteThumb = true
 			}
 		}
-		rec.frames.Add(1)
+		progress := rec.meta
+		progress.Frames = int(rec.frames.Add(1))
+		r.writeMeta(progress) // so that a restart keeps the length
 		return true
 	}
 	if grab() {
@@ -281,19 +296,16 @@ func (r *Recorder) Delete(id string) error {
 }
 
 // File returns the path of a recording's file ("video.mp4" or "thumb.jpg") if it exists.
-// Until the video is finalized, "video.mp4" is the part file ffmpeg is still writing.
+// While ffmpeg writes a part file, that is "video.mp4": it has the newest pictures.
 func (r *Recorder) File(id, name string) (string, bool) {
 	if !idPattern.MatchString(id) || (name != "video.mp4" && name != "thumb.jpg") {
 		return "", false
 	}
 	p := r.path(id, name)
-	if isFile(p) {
-		return p, true
-	}
 	if part := partPath(p); name == "video.mp4" && isFile(part) {
 		return part, true
 	}
-	return "", false
+	return p, isFile(p)
 }
 
 func isFile(p string) bool {
@@ -312,7 +324,11 @@ func (r *Recorder) Recover() {
 		if err != nil || (m.State != "recording" && m.State != "processing") {
 			continue
 		}
-		if err := r.enc.Recover(r.path(m.ID, "video.mp4")); err != nil {
+		video := r.path(m.ID, "video.mp4")
+		if m.Ended == nil {
+			m.Ended = lastWritten(partPath(video), video) // before Recover removes the part
+		}
+		if err := r.enc.Recover(video); err != nil {
 			log.Printf("recover %s: %v", m.ID, err)
 		}
 		m.State = "interrupted"
