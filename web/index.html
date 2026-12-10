@@ -243,6 +243,12 @@ $('connectup').onchange = async e => {
 };
 $('img').onerror = () => { shown = false; setTimeout(refresh, 2000); };
 
+// A browser drops or freezes the stream while the page is in the background, usually without an
+// error event: close it there and open a new one on the way back.
+function dropStream() { $('img').removeAttribute('src'); shown = false; }
+document.addEventListener('visibilitychange', () => { if (document.hidden) dropStream(); else refresh(); });
+window.addEventListener('pageshow', e => { if (e.persisted) { dropStream(); refresh(); } });
+
 // History
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 async function loadHistory() {
